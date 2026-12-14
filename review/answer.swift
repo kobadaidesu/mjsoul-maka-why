@@ -25,6 +25,21 @@ import FoundationModels
             """
             let session = LanguageModelSession(instructions: free ? coach : instructions)
             let result = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: free ? 600 : 16))
+            #if compiler(>=6.4)
+            if #available(macOS 27.0, *), CommandLine.arguments.contains("--json") {
+                let usage = result.usage
+                let payload: [String: Any] = [
+                    "answer": result.content,
+                    "usage": [
+                        "input_tokens": usage.input.totalTokenCount,
+                        "cached_input_tokens": usage.input.cachedTokenCount,
+                        "output_tokens": usage.output.totalTokenCount
+                    ]
+                ]
+                FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: payload))
+                return
+            }
+            #endif
             print(result.content)
         } catch {
             FileHandle.standardError.write(Data("local model generation failed\n".utf8))

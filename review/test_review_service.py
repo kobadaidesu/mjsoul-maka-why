@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from review_service import answer, shape, tile_index
@@ -34,7 +35,11 @@ class ReviewTest(unittest.TestCase):
         }
 
         def ask(q):
-            return answer({}, {"label": "東1局0本場", "dealer_seat": 0}, turn, q, [])
+            text, usage = answer(
+                {}, {"label": "東1局0本場", "dealer_seat": 0}, turn, q, []
+            )
+            self.assertEqual(usage["input_tokens"] + usage["output_tokens"], 0)
+            return text
 
         self.assertIn("評価は記録されていません", ask("候補の評価差は？"))
         turn["maka"] = {"candidates": [{"tile": "1z", "score": 52}], "best_score": 52}
@@ -54,7 +59,40 @@ class ReviewTest(unittest.TestCase):
         ):
             self.assertIn(detail, comparison)
 
-        with patch("review_service.cli_answer", return_value="CLI回答") as reply:
+        with (
+            patch("pathlib.Path.is_file", return_value=True),
+            patch("review_service.subprocess.run") as run,
+        ):
+            run.side_effect = [
+                SimpleNamespace(
+                    returncode=0,
+                    stdout='{"answer":"other","usage":{"input_tokens":45,"output_tokens":2}}',
+                ),
+                SimpleNamespace(
+                    returncode=0,
+                    stdout='{"answer":"回答","usage":{"input_tokens":300,"output_tokens":80,"cached_input_tokens":30}}',
+                ),
+                SimpleNamespace(returncode=0, stdout="score"),
+            ]
+            args = ({}, {"label": "東1局", "dealer_seat": 0}, turn, "どう考える？", [])
+            text, usage = answer(*args)
+            self.assertEqual(text, "回答")
+            self.assertEqual(
+                usage,
+                {
+                    "input_tokens": 345,
+                    "output_tokens": 82,
+                    "cached_input_tokens": 30,
+                    "cache_creation_input_tokens": 0,
+                },
+            )
+            text, usage = answer(*args)
+            self.assertIn("最高評価との差は48", text)
+            self.assertIsNone(usage)
+
+        with patch(
+            "review_service.cli_answer", return_value=("CLI回答", None)
+        ) as reply:
             for provider in ("codex", "claude"):
                 result = answer(
                     {"game_uuid": "private"},
@@ -64,7 +102,7 @@ class ReviewTest(unittest.TestCase):
                     [],
                     provider,
                 )
-                self.assertEqual(result, "CLI回答")
+                self.assertEqual(result, ("CLI回答", None))
                 name, facts, _, _ = reply.call_args.args
                 self.assertEqual(name, provider)
                 self.assertEqual(facts["最高との差"], 48)

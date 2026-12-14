@@ -6,7 +6,7 @@ import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from providers import CLI_NAMES, cli_answer
+from providers import CLI_NAMES, cli_answer, token_usage
 from records import CACHE
 
 HTML = CACHE.parent / "mjcap-review-table.html"
@@ -122,6 +122,27 @@ def describe_shape(play, values, show_tiles=True):
     return line + "。"
 
 
+def local_model(prompt, *, free=False):
+    command = [CACHE / "review-answer", "--json"]
+    if free:
+        command.append("--answer")
+    proc = subprocess.run(
+        command, input=prompt, text=True, capture_output=True, check=False, timeout=75
+    )
+    if proc.returncode or not proc.stdout.strip():
+        raise RuntimeError(
+            "端末の言語モデルが回答できませんでした。短い質問で再試行できます。"
+        )
+    try:
+        payload = json.loads(proc.stdout)
+    except ValueError:
+        # Earlier versions of the Swift helper return plain text.
+        return proc.stdout.strip(), None
+    if not isinstance(payload, dict) or not isinstance(payload.get("answer"), str):
+        return proc.stdout.strip(), None
+    return payload["answer"].strip(), token_usage(payload.get("usage"), "local")
+
+
 def answer(g, r, d, q, history, provider="local"):
     board = d["board_before"]
     seat = d["seat"]
@@ -185,8 +206,9 @@ def answer(g, r, d, q, history, provider="local"):
         note = "この打牌の MAKA 評価は記録されていません。"
     if cs:
         note += "\nMAKA　" + candidates
+    no_model = token_usage({"input_tokens": 0, "output_tokens": 0}, "local")
     if q == "候補の評価差は？":
-        return note
+        return note, no_model
     if cs and cs[0].get("tile") in d["hand_before"]:
         top = cs[0]
         tile = tile_name(top["tile"])
@@ -202,7 +224,7 @@ def answer(g, r, d, q, history, provider="local"):
                     ACCEPTANCE_NOTE
                     + "MAKA がこの打牌を選んだ理由は牌譜に残っていません。"
                 )
-                return "\n\n".join(["\n".join(lines), note, caveat])
+                return "\n\n".join(["\n".join(lines), note, caveat]), no_model
     prompt = (
         "直前の質問："
         + str([x["text"] for x in history if x["role"] == "質問"][-2:])
@@ -216,20 +238,9 @@ def answer(g, r, d, q, history, provider="local"):
     if not MODEL.acquire(blocking=False):
         raise RuntimeError("回答中です。少し待ってからもう一度お試しください。")
     try:
-        proc = subprocess.run(
-            [CACHE / "review-answer"],
-            input=prompt,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=75,
-        )
-        if proc.returncode:
-            raise RuntimeError(
-                "端末の言語モデルが回答できませんでした。短い質問で再試行できます。"
-            )
+        classification, usage = local_model(prompt)
         token = re.search(
-            r"\b(shape|acceptance|score|defense|board|other)\b", proc.stdout.lower()
+            r"\b(shape|acceptance|score|defense|board|other)\b", classification.lower()
         )
         intent = token[1] if token else "other"
         if q == "この手は何を狙う？":
@@ -242,23 +253,14 @@ def answer(g, r, d, q, history, provider="local"):
                 + "\n質問："
                 + q
             )
-            reply = subprocess.run(
-                [CACHE / "review-answer", "--answer"],
-                input=material,
-                text=True,
-                capture_output=True,
-                check=False,
-                timeout=75,
-            )
-            if reply.returncode or not reply.stdout.strip():
-                raise RuntimeError(
-                    "端末の言語モデルが回答できませんでした。別の表現で再試行できます。"
-                )
-            return reply.stdout.strip()
+            text, generation = local_model(material, free=True)
+            if usage is None or generation is None:
+                return text, None
+            return text, {key: usage[key] + generation[key] for key in usage}
     finally:
         MODEL.release()
     if intent == "score":
-        return note
+        return note, usage
     if intent == "board":
         parts = [
             "ドラ表示牌は"
@@ -276,7 +278,7 @@ def answer(g, r, d, q, history, provider="local"):
                 + ("・".join(player["河"]) or "まだ打牌なし")
                 + "。"
             )
-        return "\n".join(parts)
+        return "\n".join(parts), usage
     if intent == "defense":
         ready = [
             player
@@ -284,7 +286,10 @@ def answer(g, r, d, q, history, provider="local"):
             if player["立直"] and player["席"] != facts["席"]
         ]
         if not ready:
-            return "この時点で他家の立直はありません。鳴いている人やダマテンへの放銃はあり得ます。MAKA の評価だけでは放銃率は分かりません。"
+            return (
+                "この時点で他家の立直はありません。鳴いている人やダマテンへの放銃はあり得ます。MAKA の評価だけでは放銃率は分かりません。",
+                usage,
+            )
         lines = []
         base = lambda t: ("5" + t[1]) if t[0] == "0" else t
         for player in ready:
@@ -297,7 +302,7 @@ def answer(g, r, d, q, history, provider="local"):
             ]
             tiles = "・".join(safe) if safe else "ありません"
             lines.append(f"{player['席']}家の立直に対して、手牌の現物は{tiles}。")
-        return "\n".join(lines)
+        return "\n".join(lines), usage
     if intent in ("shape", "acceptance"):
         requested = [
             t for t in dict.fromkeys(d["hand_before"]) if tile_name(t) in q or t in q
@@ -332,8 +337,11 @@ def answer(g, r, d, q, history, provider="local"):
                     f"{play}と同じ向聴数で、打{tile_name(top)}のほうが"
                     f"受け入れは{v['受入種類数'] - other['受入種類数']}種類多くなります。",
                 )
-        return "\n".join(lines + [ACCEPTANCE_NOTE])
-    return "この質問について牌譜から確かめられる説明を用意できませんでした。この一打では候補の評価差、向聴数と受入、立直者への現物、河・点棒・ドラを調べられます。"
+        return "\n".join(lines + [ACCEPTANCE_NOTE]), usage
+    return (
+        "この質問について牌譜から確かめられる説明を用意できませんでした。この一打では候補の評価差、向聴数と受入、立直者への現物、河・点棒・ドラを調べられます。",
+        usage,
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -408,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
             g = GAMES[ids[0]]
             r = g["rounds"][ids[1]]
             d = r["decisions"][ids[2]]
-            response = answer(g, r, d, q, history, provider)
+            response, usage = answer(g, r, d, q, history, provider)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return self.reply(400, {"error": "質問または局面を読み取れませんでした。"})
         except subprocess.TimeoutExpired:
@@ -427,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
                     else "回答を取得できませんでした。再試行してください。"
                 },
             )
-        self.reply(200, {"answer": response, "provider": provider})
+        self.reply(200, {"answer": response, "provider": provider, "usage": usage})
 
 
 if __name__ == "__main__":

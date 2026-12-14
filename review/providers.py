@@ -52,6 +52,42 @@ def _logged_in(provider, binary, cwd, env):
     )
 
 
+def token_usage(raw, provider):
+    """Count cached input once and keep missing usage distinct from zero."""
+    if not isinstance(raw, dict):
+        return None
+    read_key = (
+        "cache_read_input_tokens" if provider == "claude" else "cached_input_tokens"
+    )
+    inputs = raw.get("input_tokens")
+    outputs = raw.get("output_tokens")
+    read = raw.get(read_key, 0)
+    written = raw.get("cache_creation_input_tokens", 0) if provider == "claude" else 0
+    if any(type(n) is not int or n < 0 for n in (inputs, outputs, read, written)):
+        return None
+    if provider == "claude":
+        inputs += read + written
+    if read > inputs:
+        return None
+    return {
+        "input_tokens": inputs,
+        "output_tokens": outputs,
+        "cached_input_tokens": read,
+        "cache_creation_input_tokens": written,
+    }
+
+
+def codex_usage(stdout):
+    for line in reversed(stdout.splitlines()):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "turn.completed":
+            return token_usage(event.get("usage"), "codex")
+    return None
+
+
 def cli_answer(provider, facts, question, history):
     name = CLI_NAMES[provider]
     # Finder launches with a minimal PATH. Never inherit API keys or provider overrides.
@@ -90,6 +126,7 @@ def cli_answer(provider, facts, question, history):
                 binary,
                 "exec",
                 "--ephemeral",
+                "--json",
                 "--ignore-user-config",
                 "--skip-git-repo-check",
                 "--sandbox",
@@ -113,11 +150,14 @@ def cli_answer(provider, facts, question, history):
                 "-",
             ]
             result = _run(command, cwd, env, INSTRUCTIONS + "\n" + payload, timeout=120)
+            usage = codex_usage(result.stdout)
             text = output.read_text(encoding="utf-8") if output.is_file() else ""
         else:
             command = [
                 binary,
                 "--print",
+                "--output-format",
+                "json",
                 "--restricted",
                 "--strict-mcp-config",
                 "--tools",
@@ -130,9 +170,16 @@ def cli_answer(provider, facts, question, history):
                 INSTRUCTIONS,
             ]
             result = _run(command, cwd, env, payload, timeout=120)
-            text = result.stdout
-        if result.returncode or not text.strip():
+            try:
+                response = json.loads(result.stdout)
+            except ValueError:
+                response = None
+            if not isinstance(response, dict) or response.get("is_error"):
+                response = {}
+            text = response.get("result")
+            usage = token_usage(response.get("usage"), "claude")
+        if result.returncode or not isinstance(text, str) or not text.strip():
             raise RuntimeError(
                 f"{name} から回答を取得できません。ログイン、利用上限、CLIのバージョンを確認してください。"
             )
-        return text.strip()
+        return text.strip(), usage
