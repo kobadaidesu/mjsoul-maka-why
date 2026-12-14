@@ -191,3 +191,9 @@ HTTP body 有効時の二重保持・予算・raw 超過時保持（stored_over_
 採用: decode の引数処理（`parseDecodeFlags`）・capture 収集（`collectCaptureGames`）・結果結合と順次保存（`joinAndStoreGames`）・JSON 出力（`writeGamesOutput`）を CLI 内部の補助関数に分ける。理由: 責務を追いやすくしつつ、プロトコル処理を既存 decode/extract に保つため。capture の open/close とそのエラー報告は従来の境界（呼び出し側）のまま。却下: パイプライン全面刷新と一括保存への変更。処理順（全収集 → ゲームごとに結合 → 即保存）と失敗時の部分保存を変えるため。
 
 採用: 進行表示は固定の CLI イベント属性（`cli_event`、`internal/cli/progress.go` の定数）で分類し、既存ログ文言を表示契約から切り離す。理由: 英文修正だけで表示が消えることを防ぐため。plain ログは既存文言・既存属性に識別子が加わるだけで、属性には payload・URL・識別子を入れない。イベント識別子はゲームプロトコルの enum ではない。却下: 文言逆引き表（文言依存が残る）、独自イベントバス（過剰）。
+
+## 2026-12-14 牌譜検討卓の構成
+
+- 保存済みデータの読み込みには既存の stdio MCP を使う。既定の `list_games` の対象（最大20件）から四麻を選び、連荘を含む各局を `get_round` の `hand_index` で取得する。盤面のない決断は除外する。ゲームの通信処理、保存形式、Go の依存は変更しない。
+- Three.js で GLB の材質・メッシュを共有し、卓と手牌を別のカメラで描く。Rolldown で本体とローダーをまとめ、CDN へのアクセスを避ける。ライブラリとビルドツールは `review/package-lock.json` で固定する。牌素材はローカルの CSV でチェックサムを検証し、重複部分を共有して圧縮する。
+- Python 標準ライブラリで HTML を生成し、.cache 内に 0600 で保存する。質問はループバック専用サーバーで Host、Origin、位置、入力長を確認し、同じ HTML の局面を参照する。定型の比較は牌姿から計算する。自由質問向けの Swift 実行ファイルだけが端末の Foundation Models を必要とする。
