@@ -7,3 +7,6 @@ data/games/
 privacy.key
 .DS_Store
 /data/mcp-token
+
+/review/node_modules/
+/review/__pycache__/
