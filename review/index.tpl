@@ -91,12 +91,12 @@
           <summary>候補をすべて見る</summary>
           <div id="ratings"></div>
         </details>
-        <button id="askTurn">
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M10 3C9 10 8 11 2 12c6 1 7 3 8 9 1-6 2-8 8-9-6-1-7-2-8-9ZM19 2v6M16 5h6"
-            /></svg
-          >AIにこの一打を聞く
+        <button id="askTurn" aria-controls="questionPane">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20h16M5 16l1-4L16 2l3 3L9 15zM13 5l3 3" />
+          </svg>
+          この一打について質問
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
       </section>
       <header class="list-head">
@@ -109,18 +109,17 @@
       <div id="trips"></div>
     </aside>
     <section id="questionPane" aria-labelledby="questionTitle" hidden>
-      <button
-        id="closeQuestion"
-        class="text-button"
-        aria-keyshortcuts="Escape"
-        title="打牌一覧に戻る（Esc）"
-      >
-        ‹ 打牌一覧に戻る
-      </button>
-      <h2 id="questionTitle" tabindex="-1">この一打について</h2>
+      <header class="question-head">
+        <button id="closeQuestion" class="text-button" aria-keyshortcuts="Escape" title="打牌一覧に戻る（Esc）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5l-7 7 7 7M3 12h18" /></svg>
+          打牌一覧に戻る <kbd>Esc</kbd>
+        </button>
+        <button id="pinJump" class="text-button">この局面に戻る</button>
+      </header>
       <div class="pin">
-        <strong id="pinLabel"></strong
-        ><button id="pinJump" class="text-button">この局面に戻る</button>
+        <h2 id="questionTitle" tabindex="-1"><span id="pinLabel"></span><span id="pinGap"></span></h2>
+        <div id="pinBest" class="choice"></div>
+        <div id="pinActual" class="choice"></div>
       </div>
       <fieldset class="providers" aria-describedby="providerHint">
         <legend>回答先</legend>
@@ -135,14 +134,14 @@
       <div id="chatStatus" role="status"></div>
       <div id="suggestions" aria-label="質問候補"></div>
       <form id="questionForm">
-        <label for="questionInput">この局面への質問</label
+        <label for="questionInput">質問</label
         ><textarea
           id="questionInput"
           maxlength="500"
           rows="2"
-          placeholder="この手は何を狙う？"
+          placeholder="どの牌を残すと手が広がる？"
         ></textarea
-        ><button id="questionSubmit" disabled>質問する</button>
+        ><button id="questionSubmit" disabled>送信</button>
       </form>
     </section>
   </div>

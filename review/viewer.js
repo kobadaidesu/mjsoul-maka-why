@@ -399,23 +399,26 @@ function choice(node, label, action) {
     item("strong", action?.score ?? "—"),
   );
 }
-function compare(d, wind, mine) {
-  const m = d.maka,
-    options = m?.candidates ?? [];
-  const best = options.find((c) => c.score != null && c.score === m.best_score);
-  el("ratingTurn").textContent = wind + "家 · " + d.turn_index + "巡目";
+function showComparison(d, mine, bestNode, actualNode, gapNode) {
+  const m = d.maka;
+  const best = m?.candidates?.find((c) => c.score != null && c.score === m.best_score);
   const verdict = assessment(d);
-  el("gap").className = verdict.style;
-  el("gap").textContent = (verdict.style === "negative" ? "評価差  " : "") + verdict.text;
-  el("gap").hidden = !state.reveal;
-  choice(el("best"), "MAKA推奨", best);
+  gapNode.className = verdict.style;
+  gapNode.textContent = (verdict.style === "negative" ? "評価差  " : "") + verdict.text;
+  gapNode.hidden = !state.reveal;
+  choice(bestNode, "MAKA推奨", best);
   if (state.reveal) {
-    choice(el("actual"), d.seat === mine ? "自分の打牌" : "実戦の打牌", {
+    choice(actualNode, d.seat === mine ? "自分の打牌" : "実戦の打牌", {
       tile: d.discard,
       riichi: d.riichi,
       score: m?.actual_score,
     });
-  } else el("actual").replaceChildren(item("span", "実戦の打牌を非表示中", "hidden-note"));
+  } else actualNode.replaceChildren(item("span", "実戦の打牌を非表示中", "hidden-note"));
+}
+function compare(d, wind, mine) {
+  const options = d.maka?.candidates ?? [];
+  el("ratingTurn").textContent = wind + "家 · " + d.turn_index + "巡目";
+  showComparison(d, mine, el("best"), el("actual"), el("gap"));
   const ratings = el("ratings");
   ratings.replaceChildren();
   const menu = ratings.parentElement;
@@ -691,10 +694,10 @@ function selectThread(ids) {
   activeThread = reviewThreads.get(key);
   el("providerHint").textContent =
     provider === "local"
-      ? "このMac内で回答します。"
-      : "質問時に局面とこの会話を" +
+      ? "局面と質問はこのMac内で処理します。"
+      : "質問すると、局面と会話を" +
         (provider === "codex" ? "OpenAI" : "Anthropic") +
-        "に送信し、CLIの利用枠を使います。";
+        "に送り、CLIの利用枠を使います。";
   el("questionInput").value = activeThread.draft;
   refreshThread();
 }
@@ -710,16 +713,7 @@ function positionLabel(ids) {
   const [g, r, s] = ids,
     round = games[g].rounds[r],
     turn = round.decisions[s];
-  return (
-    round.label +
-    "・" +
-    seatWind(round, turn.seat) +
-    "家 " +
-    turn.turn_index +
-    "巡目・" +
-    (turn.riichi ? "立直・" : "打") +
-    name(turn.discard)
-  );
+  return round.label + "・" + seatWind(round, turn.seat) + "家 " + turn.turn_index + "巡目";
 }
 function jumpToPosition(ids) {
   stopPlay();
@@ -743,10 +737,13 @@ function openQuestion(ids) {
   el("questionPane").hidden = false;
   el("pinLabel").textContent = positionLabel(ids);
   const turn = games[ids[0]].rounds[ids[1]].decisions[ids[2]];
+  showComparison(turn, ownSeat(games[ids[0]]), el("pinBest"), el("pinActual"), el("pinGap"));
   const top = turn.maka?.candidates?.[0];
   el("suggestions").replaceChildren();
   for (const question of [
-    top?.tile ? "なぜ" + (top.riichi ? "立直・" : "打") + name(top.tile) + "が推奨？" : null,
+    top?.tile
+      ? name(top.tile) + (top.riichi ? "を切って立直するのはなぜ？" : "を切るのはなぜ？")
+      : null,
     "候補の評価差は？",
     "この手は何を狙う？",
   ].filter(Boolean)) {
@@ -780,7 +777,10 @@ function refreshThread() {
   el("questionInput").readOnly = thread.pending;
   el("questionSubmit").disabled = thread.pending || !el("questionInput").value.trim();
   for (const b of el("suggestions").children) b.disabled = thread.pending;
-  log.scrollTop = log.scrollHeight;
+  const lastQuestion = thread.pending
+    ? log.lastElementChild
+    : log.lastElementChild?.previousElementSibling;
+  log.scrollTop = lastQuestion?.offsetTop ?? 0;
 }
 async function askQuestion(text) {
   const thread = activeThread,
