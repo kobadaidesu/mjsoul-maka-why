@@ -187,10 +187,12 @@ def answer(g, r, d, q, history, provider="local"):
         note += "\nMAKA　" + candidates
     if q == "候補の評価差は？":
         return note
-    if q.startswith("なぜ") and q.endswith("が推奨？") and cs:
+    if cs and cs[0].get("tile") in d["hand_before"]:
         top = cs[0]
-        if top.get("tile") and top["tile"] in d["hand_before"]:
-            top_shape = shapes[tile_name(top["tile"])]
+        tile = tile_name(top["tile"])
+        action = "を切って立直する" if top.get("riichi") else "を切る"
+        if q in (f"{tile}{action}のはなぜ？", f"なぜ{candidate_name(top)}が推奨？"):
+            top_shape = shapes[tile]
             actual = shapes[tile_name(d["discard"])]
             if top_shape and actual:
                 lines = [describe_shape(candidate_name(top), top_shape)]

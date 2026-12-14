@@ -42,7 +42,8 @@ class ReviewTest(unittest.TestCase):
         turn["maka"]["candidates"].append({"tile": "5s", "score": 4})
         turn["maka"].update(actual_score=4, score_delta_vs_best=48)
         self.assertIn("最高評価との差は48", ask("候補の評価差は？"))
-        comparison = ask("なぜ打東が推奨？")
+        comparison = ask("東を切るのはなぜ？")
+        self.assertEqual(ask("なぜ打東が推奨？"), comparison)
         for detail in (
             "打東なら聴牌。待ちは1種類（五索）",
             "打五索なら聴牌。待ちは1種類（東）",
