@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from review_service import answer, shape, tile_index
 
@@ -42,3 +43,30 @@ class ReviewTest(unittest.TestCase):
         turn["maka"].update(actual_score=4, score_delta_vs_best=48)
         self.assertIn("最高評価との差は48", ask("候補の評価差は？"))
         self.assertIn("聴牌", ask("なぜ打東が推奨？"))
+
+        with patch("review_service.cli_answer", return_value="CLI回答") as reply:
+            for provider in ("codex", "claude"):
+                result = answer(
+                    {"game_uuid": "private"},
+                    {"label": "東1局", "dealer_seat": 0},
+                    turn,
+                    "候補の評価差は？",
+                    [],
+                    provider,
+                )
+                self.assertEqual(result, "CLI回答")
+                name, facts, _, _ = reply.call_args.args
+                self.assertEqual(name, provider)
+                self.assertEqual(facts["最高との差"], 48)
+                self.assertEqual(facts["最高評価の候補"], ["打東"])
+                self.assertNotIn("game_uuid", facts)
+            with self.assertRaises(ValueError):
+                answer(
+                    {},
+                    {"label": "東1局", "dealer_seat": 0},
+                    turn,
+                    "質問",
+                    [],
+                    "invalid",
+                )
+            self.assertEqual(reply.call_count, 2)

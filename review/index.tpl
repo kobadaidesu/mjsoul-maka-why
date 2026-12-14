@@ -122,6 +122,15 @@
         <strong id="pinLabel"></strong
         ><button id="pinJump" class="text-button">この局面に戻る</button>
       </div>
+      <fieldset class="providers" aria-describedby="providerHint">
+        <legend>回答先</legend>
+        <div>
+          <label><input type="radio" name="provider" value="local" checked />Mac内AI</label>
+          <label><input type="radio" name="provider" value="codex" />Codex CLI</label>
+          <label><input type="radio" name="provider" value="claude" />Claude Code</label>
+        </div>
+        <p id="providerHint"></p>
+      </fieldset>
       <div id="chatLog" role="log" aria-label="質問と回答"></div>
       <div id="chatStatus" role="status"></div>
       <div id="suggestions" aria-label="質問候補"></div>

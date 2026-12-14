@@ -6,6 +6,7 @@ import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from providers import CLI_NAMES, cli_answer
 from records import CACHE
 
 HTML = CACHE.parent / "mjcap-review-table.html"
@@ -108,7 +109,7 @@ def candidate_name(candidate):
     )
 
 
-def answer(g, r, d, q, history):
+def answer(g, r, d, q, history, provider="local"):
     board = d["board_before"]
     seat = d["seat"]
     m = d.get("maka") or {}
@@ -148,6 +149,18 @@ def answer(g, r, d, q, history):
         )
     }
     facts["打牌後の形（残り枚数未考慮）"] = shapes
+    facts["最高評価の候補"] = [
+        candidate_name(c) for c in cs if c["score"] == m.get("best_score")
+    ]
+    if provider != "local":
+        if provider not in CLI_NAMES:
+            raise ValueError("unknown provider")
+        if not MODEL.acquire(blocking=False):
+            raise RuntimeError("回答中です。少し待ってからもう一度お試しください。")
+        try:
+            return cli_answer(provider, facts, q, history)
+        finally:
+            MODEL.release()
     note = (
         "候補の評価は " + candidates + "。"
         if cs
@@ -189,9 +202,6 @@ def answer(g, r, d, q, history):
                     + comparison
                     + " 受入は見えている牌を差し引く前の種類数です。MAKA の判断理由そのものは牌譜に含まれません。"
                 )
-    facts["最高評価の候補"] = [
-        candidate_name(c) for c in cs if c["score"] == m.get("best_score")
-    ]
     prompt = (
         "直前の質問："
         + str([x["text"] for x in history if x["role"] == "質問"][-2:])
@@ -389,6 +399,11 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(size))
             if not isinstance(req, dict) or not isinstance(req.get("question"), str):
                 raise TypeError
+            provider = req.get("provider", "local")
+            if not isinstance(provider, str) or (
+                provider != "local" and provider not in CLI_NAMES
+            ):
+                return self.reply(400, {"error": "回答先を確認してください。"})
             ids = req["position"]
             q = req["question"].strip()
             history = req.get("history", [])
@@ -414,10 +429,17 @@ class Handler(BaseHTTPRequestHandler):
             g = GAMES[ids[0]]
             r = g["rounds"][ids[1]]
             d = r["decisions"][ids[2]]
-            response = answer(g, r, d, q, history)
+            response = answer(g, r, d, q, history, provider)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return self.reply(400, {"error": "質問または局面を読み取れませんでした。"})
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as e:
+        except subprocess.TimeoutExpired:
+            return self.reply(
+                504,
+                {
+                    "error": "回答がタイムアウトしました。質問を短くして再試行してください。"
+                },
+            )
+        except (RuntimeError, OSError) as e:
             return self.reply(
                 503,
                 {
@@ -426,7 +448,7 @@ class Handler(BaseHTTPRequestHandler):
                     else "回答を取得できませんでした。再試行してください。"
                 },
             )
-        self.reply(200, {"answer": response})
+        self.reply(200, {"answer": response, "provider": provider})
 
 
 if __name__ == "__main__":
