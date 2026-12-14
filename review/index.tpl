@@ -12,7 +12,10 @@
         <canvas id="felt"></canvas>
         <div class="inlay"></div>
       </div>
-      <div class="table" id="table"><div id="tableScores"></div></div>
+      <div class="table" id="table">
+        <div id="riverHighlights" aria-hidden="true"></div>
+        <div id="tableScores"></div>
+      </div>
       <section class="dora-box" aria-label="ドラ表示牌">
         <h2>ドラ表示牌</h2>
         <div id="dora" class="indicators"></div>

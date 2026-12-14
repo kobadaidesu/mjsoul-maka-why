@@ -210,4 +210,23 @@ export function addTile(parent, code, x, z, scale = 1) {
   tile.position.y = halfDepth;
   group.add(shadow, tile);
   parent.add(group);
+  return group;
+}
+
+// Project the top face, excluding the tile's thickness and contact shadow.
+export function tileFaceBounds(group, camera) {
+  const bounds = new THREE.Box3();
+  for (const x of [-width / 2, width / 2]) {
+    for (const z of [-halfLength, halfLength]) {
+      const corner = new THREE.Vector3(x, 2 * halfDepth, z);
+      bounds.expandByPoint(corner.applyMatrix4(group.matrixWorld).project(camera));
+    }
+  }
+  const { min, max } = bounds;
+  return {
+    left: (1 + min.x) * 50 + "%",
+    top: (1 - max.y) * 50 + "%",
+    width: (max.x - min.x) * 50 + "%",
+    height: (max.y - min.y) * 50 + "%",
+  };
 }

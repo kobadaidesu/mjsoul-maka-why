@@ -1,7 +1,16 @@
-import { assessment, nextDiscard, seatTiles } from "./replay.js";
+import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
 import { weave, tableEdge, consoleBase } from "./furniture.js";
 import * as THREE from "three";
-import { studio, lightTable, loadTiles, icon, addTile, rackTile, positionTile } from "./tiles.js";
+import {
+  studio,
+  lightTable,
+  loadTiles,
+  icon,
+  addTile,
+  rackTile,
+  positionTile,
+  tileFaceBounds,
+} from "./tiles.js";
 
 const games = JSON.parse(document.getElementById("records").textContent);
 const el = (id) => document.getElementById(id);
@@ -44,7 +53,46 @@ const handScene = new THREE.Scene();
 const handCamera = new THREE.PerspectiveCamera();
 const rackPieces = new THREE.Group();
 handScene.add(rackPieces);
+const riverTiles = [];
+let selectedTile = null;
+
+function highlightDiscards() {
+  const layer = el("riverHighlights");
+  layer.replaceChildren();
+  if (!selectedTile) return;
+  const kind = discardKind(selectedTile.dataset.tile);
+  for (const { code, group } of riverTiles) {
+    if (discardKind(code) !== kind) continue;
+    const glow = document.createElement("span");
+    Object.assign(glow.style, tileFaceBounds(group, camera));
+    layer.append(glow);
+  }
+}
+
+function selectTile(cell) {
+  if (selectedTile === cell) return;
+  selectedTile?.classList.remove("selected-tile");
+  selectedTile = cell;
+  cell?.classList.add("selected-tile");
+  highlightDiscards();
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("#rack [data-tile]")) selectTile(null);
+});
+window.addEventListener("blur", () => selectTile(null));
+
 function mountTile(code, cell) {
+  cell.dataset.tile = code;
+  cell.onpointerenter = (event) => {
+    if (event.pointerType === "mouse") selectTile(cell);
+  };
+  cell.onpointerleave = (event) => {
+    if (event.pointerType === "mouse" && selectedTile === cell) selectTile(null);
+  };
+  cell.onpointerup = (event) => {
+    if (event.pointerType !== "mouse") selectTile(selectedTile === cell ? null : cell);
+  };
   const model = rackTile(code);
   model.userData.cell = cell;
   cell.setAttribute("aria-label", name(code));
@@ -191,6 +239,7 @@ function ratingBadges(d, tile) {
 const floating = [];
 function renderHand(round, d, frontSeat) {
   const rack = el("rack");
+  selectTile(null);
   rack.replaceChildren();
   rackPieces.clear();
   const frontTurn = d.seat === frontSeat;
@@ -248,6 +297,7 @@ function draw(round, d, frontSeat) {
   scoreboard(round, d, frontSeat);
   rails = [];
   floating.length = 0;
+  riverTiles.length = 0;
   el("tableScores").replaceChildren();
   for (let i = 0; i < b.scores.length; i++) {
     const seat = (frontSeat + i) % b.scores.length;
@@ -256,7 +306,8 @@ function draw(round, d, frontSeat) {
     stage.add(group);
     (b.rivers[seat] || []).forEach((tile, j) => {
       const row = Math.min(2, Math.floor(j / 6));
-      addTile(group, tile, -1.89 + (j - row * 6) * 0.77, 2.96 + row * 1.01, 0.78);
+      const discard = addTile(group, tile, -1.89 + (j - row * 6) * 0.77, 2.96 + row * 1.01, 0.78);
+      riverTiles.push({ code: tile, group: discard });
     });
     if (i === 0) continue;
     const outer = new THREE.Group();
@@ -318,6 +369,7 @@ function resize() {
     box.clientHeight,
   );
   renderer.render(scene, camera);
+  highlightDiscards();
   // Keep the perspective centered on the hand independently of the table camera.
   const bounds = main.getBoundingClientRect(),
     rack = el("rack").getBoundingClientRect();
