@@ -169,3 +169,7 @@ capture (CDP観測, internal/capture)
 ### ⑬ Enter で質問欄を開く — branch `feature/review-enter`
 
 実装・ローカル検証済み。打牌の移動後に Enter を押すと、その一打の質問欄にカーソルが移る。入力中の Enter は改行、Esc は打牌一覧に戻る。局の選択と日本語の変換確定は従来どおり。
+
+### ⑭ 検討卓の書体 — branch `feature/review-system-font`
+
+実装・ローカル検証済み。打牌一覧、質問欄、卓中央の点数表示に端末の標準 UI フォントを使用。幅 390、1280、1512 px で見出しや操作ボタンに文字のはみ出しがないことを確認した。
