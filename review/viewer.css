@@ -2,7 +2,7 @@
   box-sizing: border-box;
 }
 :root {
-  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  font-family: system-ui, sans-serif;
   color-scheme: dark;
   color: #edf3f0;
   background: #080f13;
@@ -12,7 +12,6 @@
   --line: #ffffff1a;
   --panel: #152023;
   --paper: #eee6d3;
-  --heading: "Hiragino Mincho ProN", "Yu Mincho", serif;
   font-variant-numeric: tabular-nums;
 }
 body,
@@ -22,7 +21,7 @@ p {
 }
 h2 {
   font-size: 15px;
-  letter-spacing: 0.035em;
+  font-weight: 600;
 }
 button,
 select,
@@ -172,7 +171,6 @@ main {
 .dora-box h2 {
   font-size: 1em;
   color: #efe0bc;
-  letter-spacing: 0.13em;
   font-weight: 500;
 }
 .indicators {
@@ -200,7 +198,6 @@ main {
   transform: translateX(-50%);
   bottom: calc(var(--bottom) + var(--tile) * 0.52);
   font-size: clamp(10px, 1.07cqw, 16px);
-  letter-spacing: 0.06em;
   color: #ebce94;
   text-shadow: 0 2px 4px #000;
   white-space: nowrap;
@@ -337,7 +334,7 @@ main {
   gap: 0.27em;
   white-space: nowrap;
   font-size: clamp(10px, 1.54cqw, 23px);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   color: #f1fbff;
   border: 1px solid #b1d9ff9e;
@@ -379,7 +376,7 @@ main {
   border-radius: 4px;
   background: linear-gradient(#da6428, #a43b19);
   color: white;
-  font-weight: 700;
+  font-weight: 600;
   text-align: center;
   font-size: clamp(9px, 1.17cqw, 18px);
   box-shadow: 0 2px 3px #37150277;
@@ -463,9 +460,8 @@ select option {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 600 clamp(17px, 1.35vw, 21px) var(--heading);
-  letter-spacing: 0.02em;
-  font-weight: 650;
+  font-size: clamp(17px, 1.35vw, 21px);
+  font-weight: 600;
   cursor: pointer;
 }
 .choose:after,
@@ -507,12 +503,11 @@ summary:after {
 }
 .turn-line h2 {
   font-size: 14px;
-  letter-spacing: 0.04em;
 }
 #gap,
 #pinGap {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .optimal {
   color: #75dcc0;
@@ -632,8 +627,10 @@ details[open] summary:after {
 .list-head {
   padding: 12px var(--pad) 9px;
 }
-.list-head h2 {
-  font: 600 16px var(--heading);
+.list-head h2,
+#pinLabel {
+  font-size: 16px;
+  font-weight: 500;
   color: var(--paper);
 }
 .list-head div {
@@ -726,7 +723,8 @@ details[open] summary:after {
   font-size: 13px;
 }
 kbd {
-  font: 11px system-ui;
+  font-family: inherit;
+  font-size: 11px;
   padding: 1px 4px;
   border: 1px solid #ffffff36;
   border-radius: 3px;
@@ -738,10 +736,7 @@ kbd {
 #questionTitle:focus {
   outline: none;
 }
-#pinLabel {
-  font: 600 16px var(--heading);
-  color: var(--paper);
-}
+
 .pin .choice {
   grid-template-columns: 5.6em 22px 1fr max-content;
   min-height: 36px;

@@ -34,6 +34,7 @@ const camera = new THREE.PerspectiveCamera(16, 1, 0.5, 120);
 camera.position.set(0, 44, 22);
 camera.lookAt(0, 0, 0);
 const main = document.querySelector("main");
+const uiFont = getComputedStyle(main).fontFamily;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setClearColor(0, 0);
 renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2));
@@ -114,11 +115,11 @@ function scoreboard(round, d, frontSeat) {
         ctx.shadowBlur = 5;
         ctx.shadowOffsetY = 3;
         ctx.fillStyle = "#ffdc9c";
-        ctx.font = "600 47px sans-serif";
+        ctx.font = `600 47px ${uiFont}`;
         ctx.fillText(d.board_before.scores[seat], 0, 166);
         panel(-229, 159, 70, 12, seat === round.dealer_seat ? "#9e3e32" : "#23394e", "#9b8765");
         ctx.fillStyle = "#fff2d1";
-        ctx.font = "bold 46px serif";
+        ctx.font = `600 46px ${uiFont}`;
         ctx.fillText(seatWind(round, seat), -194, 197);
         const active = seat === d.seat;
         ctx.shadowColor = "#ffbe50";
@@ -146,9 +147,9 @@ function scoreboard(round, d, frontSeat) {
       ctx.shadowBlur = 12;
       ctx.shadowColor = "#4bdfb466";
       ctx.fillStyle = "#d1ffed";
-      ctx.font = "bold 54px serif";
+      ctx.font = `600 54px ${uiFont}`;
       ctx.fillText(round.label.split("局")[0] + "局", 256, 216);
-      ctx.font = "600 40px sans-serif";
+      ctx.font = `600 40px ${uiFont}`;
       ctx.fillStyle = "#80daca";
       ctx.fillText("余 " + d.board_before.tiles_left, 256, 303);
     },
