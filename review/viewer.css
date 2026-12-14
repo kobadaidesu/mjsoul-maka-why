@@ -319,7 +319,7 @@ main {
 }
 .tile-ratings {
   position: absolute;
-  bottom: 96%;
+  bottom: 83%;
   left: 0;
   right: 0;
   z-index: 2;
