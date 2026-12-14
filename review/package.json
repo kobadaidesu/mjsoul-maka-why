@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test && python3 -m unittest discover"
+    "test": "node --test && python3 -m unittest discover",
+    "bundle": "rolldown viewer.js --format iife --file ../.cache/review-qa/bundled.js --minify",
+    "build": "npm run bundle && python3 build.py",
+    "start": "python3 review_service.py"
   },
   "dependencies": {
     "three": "0.186.1"

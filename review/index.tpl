@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>牌譜検討卓</title>
+  <style>
+    VIEWER_CSS
+  </style>
+  <div class="review-layout" inert>
+    <main>
+      <div id="loading" role="status">麻雀牌を読み込んでいます…</div>
+      <div class="mat">
+        <canvas id="felt"></canvas>
+        <div class="inlay"></div>
+      </div>
+      <div class="table" id="table"><div id="tableScores"></div></div>
+      <section class="dora-box" aria-label="ドラ表示牌">
+        <h2>ドラ表示牌</h2>
+        <div id="dora" class="indicators"></div>
+        <footer><span id="honba"></span><span id="sticks"></span></footer>
+      </section>
+      <div id="myWind"></div>
+      <div id="rack" class="rack" role="group" aria-label="手前の手牌"></div>
+      <nav class="nav" aria-label="牌譜の再生">
+        <button id="prevRound" aria-label="前の局" title="前の局">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path transform="translate(24 0) scale(-1 1)" d="M3 3h3v18H3zM9 3l13 9L9 21z" />
+          </svg></button
+        ><label class="round-menu"
+          ><span id="roundJump"></span
+          ><select id="navRounds" aria-label="再生する局を選択"></select></label
+        ><button id="nextRound" aria-label="次の局" title="次の局">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 3h3v18H3zM9 3l13 9L9 21z" />
+          </svg></button
+        ><button
+          id="prev"
+          aria-label="自分の前の打牌"
+          title="自分の前の打牌（←）"
+          aria-keyshortcuts="ArrowLeft"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path transform="translate(24 0) scale(-1 1)" d="M6 3l14 9L6 21z" />
+          </svg></button
+        ><span class="turn" id="actor" title="← 前の巡目 ／ → 次の巡目（自分の打牌）"></span
+        ><button
+          id="next"
+          aria-label="自分の次の打牌"
+          title="自分の次の打牌（→）"
+          aria-keyshortcuts="ArrowRight"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l14 9L6 21z" /></svg></button
+        ><button id="play" aria-label="自動再生">再生</button
+        ><input type="range" id="step" aria-label="打牌を選択" min="0" step="1" /><output
+          id="pos"
+        ></output>
+      </nav>
+    </main>
+    <aside class="trip-list" aria-label="局の検討">
+      <div class="game-line">
+        <label class="game-choice">
+          <svg viewBox="0 0 24 24"><path d="M3 7h7l2-3h8a1 1 0 0 1 1 1v14H3zM3 10h18" /></svg>
+          <select id="games" aria-label="牌譜を選択"></select>
+        </label>
+        <button id="reveal" aria-pressed="true" aria-label="実戦の打牌を表示">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            <path class="slash" d="M3 3L21 21" />
+          </svg>
+        </button>
+      </div>
+      <label id="manualLabel" hidden
+        >自分の席
+        <select id="manualSeat"></select
+      ></label>
+      <div class="round-line">
+        <label class="choose"
+          ><span id="roundName"></span
+          ><select id="rounds" aria-label="局を選択"></select
+        ></label>
+        <span class="grade">一局評価 <b id="roundRating"></b></span>
+      </div>
+      <section class="comparison" aria-label="この一打の評価">
+        <div class="turn-line">
+          <h2 id="ratingTurn"></h2>
+          <span id="gap"></span>
+        </div>
+        <div id="best" class="choice"></div>
+        <div id="actual" class="choice"></div>
+        <details class="candidates">
+          <summary>候補をすべて見る</summary>
+          <div id="ratings"></div>
+        </details>
+        <button id="askTurn">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M10 3C9 10 8 11 2 12c6 1 7 3 8 9 1-6 2-8 8-9-6-1-7-2-8-9ZM19 2v6M16 5h6"
+            /></svg
+          >AIにこの一打を聞く
+        </button>
+      </section>
+      <header class="list-head">
+        <h2>自分の打牌</h2>
+        <div role="group" aria-label="打牌の絞り込み">
+          <button id="all" aria-pressed="true">すべて</button
+          ><button id="mistakes" aria-pressed="false">ミスのみ</button>
+        </div>
+      </header>
+      <div id="trips"></div>
+    </aside>
+    <section id="questionPane" aria-labelledby="questionTitle" hidden>
+      <button
+        id="closeQuestion"
+        class="text-button"
+        aria-keyshortcuts="Escape"
+        title="打牌一覧に戻る（Esc）"
+      >
+        ‹ 打牌一覧に戻る
+      </button>
+      <h2 id="questionTitle" tabindex="-1">この一打について</h2>
+      <div class="pin">
+        <strong id="pinLabel"></strong
+        ><button id="pinJump" class="text-button">この局面に戻る</button>
+      </div>
+      <div id="chatLog" role="log" aria-label="質問と回答"></div>
+      <div id="chatStatus" role="status"></div>
+      <div id="suggestions" aria-label="質問候補"></div>
+      <form id="questionForm">
+        <label for="questionInput">この局面への質問</label
+        ><textarea
+          id="questionInput"
+          maxlength="500"
+          rows="2"
+          placeholder="この手は何を狙う？"
+        ></textarea
+        ><button id="questionSubmit" disabled>質問する</button>
+      </form>
+    </section>
+  </div>
+  <script type="application/octet-stream" id="tile-models">TILE_LIBRARY</script><script id="records" type="application/json">RECORD_DATA</script><script>BUNDLED_CODE</script>
+</html>
