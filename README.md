@@ -48,6 +48,30 @@ alias maka="$HOME/path/to/mjsoul-maka-why/scripts/maka"
 
 あとは LLM に「この半荘のミス打牌を MAKA の数値付きで解説して」と聞くだけです。
 
+### 保存した四麻を [牌譜検討卓](review/) で振り返る
+
+`data/games/` に盤面つきの対局を保存してから使います。Node.js 22.12 以降、Python 3.10 以降、WebGL 2 に対応したブラウザと、手元の `mahjong_34_glb_v4` 一式が必要です。牌素材は同梱していません。
+
+リポジトリ直下から実行します。素材のディレクトリには `tile_index.csv` と `exports/` が必要です。
+
+```sh
+make build
+cd review
+npm ci --ignore-scripts
+python3 pack_tiles.py "$HOME/Downloads/mahjong_34_glb_v4"
+npm run build
+npm start
+```
+
+[ローカルの検討卓](http://127.0.0.1:18749/) を開きます。終了は Ctrl-C。新しい対局を追加したら、サーバーを停止して `review/` で `npm run build` と `npm start` を再実行してください。ビルド後の Mac では `review/検討卓を起動.command` からも開けます。
+
+- ← / → で自分の打牌、Shift + ← / → で全員の打牌を移動します。自席が未記録の場合は右側で自分の席を選びます。
+- 金色は MAKA の最高評価、オレンジの枠は実際に切った牌です。右側の「ミスのみ」は評価差のある打牌と候補外の打牌を抽出します。「論外！」は記録された候補に含まれないという表示です。評価の記録自体がない局面は省きます。
+- 「AIにこの一打を聞く」で局面を固定します。Esc で元の打牌に戻ります。評価差と推奨打牌の形の比較は端末モデルなしでも使えます。受入は見えている牌の枚数を差し引く前の種類数です。
+- 自由質問は Mac の Foundation Models を使います。対応する macOS と Swift 環境で、`review/` から `swiftc -parse-as-library -O answer.swift -o ../.cache/review-qa/review-answer` を実行してください。回答は端末で生成した見立てです。MAKA の内部判断は記録に含まれません。
+
+**生成した `.cache/mjcap-review-table.html` は実牌譜を含む私用ファイルです。** 共有・公開しないでください。サーバーはループバック専用で、同じ端末の他のプロセスからはアクセスできます。
+
 ## コマンド
 
 ### maka — Chrome 起動 + ingest のラッパ（ふだん使うのはこれ）
@@ -165,6 +189,7 @@ Go **1.26.5** と Make を使用します。
 ```sh
 go mod download
 make build && make test && make tools && make lint   # lint = gofmt / go vet / staticcheck
+(cd review && npm test)   # 合成データで実行。牌素材や端末モデルは不要
 go test -tags live ./internal/liqi -run TestLiveStaticSchema -v   # 公開静的取得のみの任意 live test
 ```
 
