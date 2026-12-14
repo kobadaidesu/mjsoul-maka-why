@@ -762,7 +762,7 @@ function selectThread(ids) {
   activeThread = reviewThreads.get(key);
   el("providerHint").textContent =
     provider === "local"
-      ? "局面と質問はこのMac内で処理します。"
+      ? "このMac内で処理します。外部の利用枠は消費しません。"
       : "質問すると、局面と会話を" +
         (provider === "codex" ? "OpenAI" : "Anthropic") +
         "に送り、CLIの利用枠を使います。";
@@ -826,6 +826,43 @@ function openQuestion(ids, focusInput) {
   selectThread(ids);
   el(focusInput ? "questionInput" : "questionTitle").focus({ preventScroll: true });
 }
+const counts = new Intl.NumberFormat("ja-JP");
+function usageLabel(provider, usage) {
+  if (!usage) return "トークン数 不明";
+  const total = usage.input_tokens + usage.output_tokens;
+  if (provider === "local" && !total) return "0 トークン（モデル使用なし）";
+  const label = [
+    "入力 " + counts.format(usage.input_tokens),
+    "出力 " + counts.format(usage.output_tokens),
+    "合計 " + counts.format(total) + " トークン",
+  ];
+  const cache = [];
+  if (usage.cached_input_tokens) cache.push("読込 " + counts.format(usage.cached_input_tokens));
+  if (usage.cache_creation_input_tokens)
+    cache.push("作成 " + counts.format(usage.cache_creation_input_tokens));
+  return label.join("　") + (cache.length ? "\n入力のうちキャッシュ" + cache.join("　") : "");
+}
+
+function refreshTotal() {
+  let total = 0,
+    measured = 0,
+    unknown = 0;
+  for (const thread of reviewThreads.values()) {
+    if (thread.provider !== selectedProvider) continue;
+    for (const { role, usage } of thread.messages) {
+      if (role !== "回答") continue;
+      if (usage) {
+        total += usage.input_tokens + usage.output_tokens;
+        measured++;
+      } else unknown++;
+    }
+  }
+  const value = measured ? counts.format(total) + " トークン" : "不明";
+  const partial = unknown && measured ? "（不明 " + unknown + " 件を除く）" : "";
+  el("usageTotal").textContent =
+    measured || unknown ? providerNames[selectedProvider] + " 累計　" + value + partial : "";
+}
+
 function refreshThread() {
   const thread = activeThread;
   if (!thread) return;
@@ -839,9 +876,14 @@ function refreshThread() {
       const author = document.createElement("strong");
       author.textContent = providerNames[thread.provider];
       item.prepend(author);
+      const usage = document.createElement("small");
+      usage.className = "token-usage";
+      usage.textContent = usageLabel(thread.provider, message.usage);
+      item.append(usage);
     }
     log.append(item);
   });
+  refreshTotal();
   el("chatStatus").textContent = thread.pending
     ? providerNames[thread.provider] + " が回答中…"
     : thread.error;
@@ -876,7 +918,8 @@ async function askQuestion(text) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "回答を取得できませんでした。");
     if (data.provider !== thread.provider) throw new Error("検討卓のサーバーを更新してください。");
-    thread.messages.push({ role: "回答", text: data.answer });
+    thread.messages.push({ role: "回答", text: data.answer, usage: data.usage });
+    if (activeThread !== thread && thread.provider === selectedProvider) refreshTotal();
   } catch (e) {
     thread.messages.pop();
     thread.error =

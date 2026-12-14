@@ -131,6 +131,7 @@
           <label><input type="radio" name="provider" value="claude" />Claude Code</label>
         </div>
         <p id="providerHint"></p>
+        <p id="usageTotal" title="ページを開いてから、この回答先で計測できた全局面の合計です。再読み込みでリセットされます。"></p>
       </fieldset>
       <div id="chatLog" role="log" aria-label="質問と回答"></div>
       <div id="chatStatus" role="status"></div>
