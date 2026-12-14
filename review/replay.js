@@ -45,3 +45,8 @@ export function assessment(turn) {
   }
   return { text: "記録なし", style: "unknown", mistake: false };
 }
+
+// Red fives count as ordinary fives only when looking for matching discards.
+export function discardKind(code) {
+  return code[0] === "0" ? "5" + code[1] : code;
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessment, nextDiscard, seatTiles } from "./replay.js";
+import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
 
 test("arrow navigation follows the same seat across dealer repeats", () => {
   const game = {
@@ -51,5 +51,26 @@ test("distinguish absent scores from an actual discard outside the candidate set
     const result = assessment({ maka });
     assert.equal(result.text, text);
     assert.equal(result.mistake, mistake);
+  }
+});
+
+test("river matches include every copy in the same suit, including red fives", () => {
+  const rivers = [
+    ["5p", "5m"],
+    ["0p", "0s"],
+    ["5z", "5p"],
+    ["4p", "1z"],
+  ];
+  for (const [tile, expected] of [
+    ["5p", ["5p", "0p", "5p"]],
+    ["0p", ["5p", "0p", "5p"]],
+    ["0m", ["5m"]],
+    ["5s", ["0s"]],
+    ["5z", ["5z"]],
+    ["1z", ["1z"]],
+    ["9s", []],
+  ]) {
+    const matches = rivers.flat().filter((code) => discardKind(code) === discardKind(tile));
+    assert.deepEqual(matches, expected);
   }
 });
