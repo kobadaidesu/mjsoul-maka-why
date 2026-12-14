@@ -666,6 +666,39 @@ el("reveal").onclick = () => {
   paint();
 };
 const reviewThreads = new Map();
+const providerNames = { local: "Mac内AI", codex: "Codex CLI", claude: "Claude Code" };
+const providers = document.querySelector(".providers");
+let selectedProvider = "local";
+providers.querySelector('[value="local"]').checked = true;
+providers.onchange = (event) => {
+  selectedProvider = event.target.value;
+  if (activeThread) selectThread(activeThread.ids);
+};
+
+function selectThread(ids) {
+  const provider = selectedProvider;
+  const key = [provider, ...ids].join(",");
+  if (!reviewThreads.has(key)) {
+    reviewThreads.set(key, {
+      ids: [...ids],
+      provider,
+      messages: [],
+      pending: false,
+      error: "",
+      draft: "",
+    });
+  }
+  activeThread = reviewThreads.get(key);
+  el("providerHint").textContent =
+    provider === "local"
+      ? "このMac内で回答します。"
+      : "質問時に局面とこの会話を" +
+        (provider === "codex" ? "OpenAI" : "Anthropic") +
+        "に送信し、CLIの利用枠を使います。";
+  el("questionInput").value = activeThread.draft;
+  refreshThread();
+}
+
 let activeThread = null;
 const askLink = el("askTurn");
 document.addEventListener("click", (event) => {
@@ -706,10 +739,6 @@ function openQuestion(ids) {
     location.assign("http://127.0.0.1:18749/#" + hash);
     return;
   }
-  const key = ids.join(",");
-  if (!reviewThreads.has(key))
-    reviewThreads.set(key, { ids: [...ids], messages: [], pending: false, error: "", draft: "" });
-  activeThread = reviewThreads.get(key);
   document.querySelector(".review-layout").classList.add("asking");
   el("questionPane").hidden = false;
   el("pinLabel").textContent = positionLabel(ids);
@@ -726,8 +755,7 @@ function openQuestion(ids) {
     button.onclick = () => askQuestion(question);
     el("suggestions").append(button);
   }
-  el("questionInput").value = activeThread.draft;
-  refreshThread();
+  selectThread(ids);
   el("questionTitle").focus({ preventScroll: true });
 }
 function refreshThread() {
@@ -739,9 +767,17 @@ function refreshThread() {
     const item = document.createElement("p");
     item.className = message.role === "質問" ? "user-question" : "reply";
     item.textContent = message.text;
+    if (message.role === "回答") {
+      const author = document.createElement("strong");
+      author.textContent = providerNames[thread.provider];
+      item.prepend(author);
+    }
     log.append(item);
   });
-  el("chatStatus").textContent = thread.pending ? "回答中…" : thread.error;
+  el("chatStatus").textContent = thread.pending
+    ? providerNames[thread.provider] + " が回答中…"
+    : thread.error;
+  el("questionInput").readOnly = thread.pending;
   el("questionSubmit").disabled = thread.pending || !el("questionInput").value.trim();
   for (const b of el("suggestions").children) b.disabled = thread.pending;
   log.scrollTop = log.scrollHeight;
@@ -763,15 +799,21 @@ async function askQuestion(text) {
     const res = await fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ position: thread.ids, question, history }),
-      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({ position: thread.ids, provider: thread.provider, question, history }),
+      signal: AbortSignal.timeout(165000),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "回答を取得できませんでした。");
+    if (data.provider !== thread.provider) throw new Error("検討卓のサーバーを更新してください。");
     thread.messages.push({ role: "回答", text: data.answer });
   } catch (e) {
     thread.messages.pop();
-    thread.error = e.message || "接続を確認して再試行してください。";
+    thread.error =
+      e.name === "TimeoutError"
+        ? "時間切れです。もう一度お試しください。"
+        : e instanceof TypeError
+          ? "検討卓への接続を確認してください。"
+          : e.message;
     thread.draft = question;
     if (activeThread === thread) el("questionInput").value = question;
   } finally {
