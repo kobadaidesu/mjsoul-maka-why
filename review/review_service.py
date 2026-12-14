@@ -109,6 +109,19 @@ def candidate_name(candidate):
     )
 
 
+ACCEPTANCE_NOTE = "受け入れは、河や副露に見えている枚数を引く前の種類数です。"
+
+
+def describe_shape(play, values, show_tiles=True):
+    distance = values["向聴数"]
+    form = "聴牌" if distance == 0 else f"{distance}向聴"
+    label = "待ち" if distance == 0 else "受け入れ"
+    line = f"{play}なら{form}。{label}は{values['受入種類数']}種類"
+    if show_tiles and values["形上の受入牌"]:
+        line += "（" + "・".join(values["形上の受入牌"]) + "）"
+    return line + "。"
+
+
 def answer(g, r, d, q, history, provider="local"):
     board = d["board_before"]
     seat = d["seat"]
@@ -161,18 +174,17 @@ def answer(g, r, d, q, history, provider="local"):
             return cli_answer(provider, facts, q, history)
         finally:
             MODEL.release()
-    note = (
-        "候補の評価は " + candidates + "。"
-        if cs
-        else "この打牌の MAKA 評価は記録されていません。"
-    )
     delta = m.get("score_delta_vs_best")
     if delta is not None:
-        note += f" 実戦の{play}は{m['actual_score']}で、" + (
-            "最高評価と同点です。" if delta == 0 else f"最高評価との差は{delta}です。"
+        note = f"{play}の評価は{m['actual_score']}。" + (
+            "これが最高評価です。" if delta == 0 else f"最高評価との差は{delta}です。"
         )
     elif cs:
-        note += f" 実戦の{play}は評価候補に含まれていません。"
+        note = f"{play}は評価候補に含まれていません。"
+    else:
+        note = "この打牌の MAKA 評価は記録されていません。"
+    if cs:
+        note += "\nMAKA　" + candidates
     if q == "候補の評価差は？":
         return note
     if q.startswith("なぜ") and q.endswith("が推奨？") and cs:
@@ -181,27 +193,14 @@ def answer(g, r, d, q, history, provider="local"):
             top_shape = shapes[tile_name(top["tile"])]
             actual = shapes[tile_name(d["discard"])]
             if top_shape and actual:
-
-                def describe(v):
-                    return (
-                        "聴牌" if v["向聴数"] == 0 else f"{v['向聴数']}向聴"
-                    ) + f"、形上の受入は{v['受入種類数']}種類"
-
-                a = describe(top_shape)
-                b = describe(actual)
-                comparison = f"{candidate_name(top)}なら{a}です。"
+                lines = [describe_shape(candidate_name(top), top_shape)]
                 if top["tile"] != d["discard"]:
-                    comparison += (
-                        "実戦の打牌でもこの2つの指標は同じです。"
-                        if a == b
-                        else f"実戦の{play}なら{b}です。"
-                    )
-                return (
-                    note
-                    + "\n\n"
-                    + comparison
-                    + " 受入は見えている牌を差し引く前の種類数です。MAKA の判断理由そのものは牌譜に含まれません。"
+                    lines.append(describe_shape(play, actual))
+                caveat = (
+                    ACCEPTANCE_NOTE
+                    + "MAKA がこの打牌を選んだ理由は牌譜に残っていません。"
                 )
+                return "\n\n".join(["\n".join(lines), note, caveat])
     prompt = (
         "直前の質問："
         + str([x["text"] for x in history if x["role"] == "質問"][-2:])
@@ -253,7 +252,7 @@ def answer(g, r, d, q, history, provider="local"):
                 raise RuntimeError(
                     "端末の言語モデルが回答できませんでした。別の表現で再試行できます。"
                 )
-            return "端末AIの見立て\n" + reply.stdout.strip()
+            return reply.stdout.strip()
     finally:
         MODEL.release()
     if intent == "score":
@@ -283,7 +282,7 @@ def answer(g, r, d, q, history, provider="local"):
             if player["立直"] and player["席"] != facts["席"]
         ]
         if not ready:
-            return "この打牌直前、他家の立直宣言はありません。副露やダマテンによる危険は残ります。MAKA の候補値だけから放銃率は求められません。"
+            return "この時点で他家の立直はありません。鳴いている人やダマテンへの放銃はあり得ます。MAKA の評価だけでは放銃率は分かりません。"
         lines = []
         base = lambda t: ("5" + t[1]) if t[0] == "0" else t
         for player in ready:
@@ -294,12 +293,8 @@ def answer(g, r, d, q, history, provider="local"):
                 for t in dict.fromkeys(d["hand_before"])
                 if base(t) in river
             ]
-            lines.append(
-                player["席"]
-                + "家が立直しています。その人の河に出ている自分の手牌（現物）は"
-                + ("・".join(safe) if safe else "ありません")
-                + "。"
-            )
+            tiles = "・".join(safe) if safe else "ありません"
+            lines.append(f"{player['席']}家の立直に対して、手牌の現物は{tiles}。")
         return "\n".join(lines)
     if intent in ("shape", "acceptance"):
         requested = [
@@ -317,20 +312,8 @@ def answer(g, r, d, q, history, provider="local"):
             v = shapes.get(tile_name(tile)) or shape(d["hand_before"], tile)
             if not v:
                 continue
-            form = "聴牌" if v["向聴数"] == 0 else str(v["向聴数"]) + "向聴"
             lines.append(
-                "打"
-                + tile_name(tile)
-                + "は"
-                + form
-                + "で、受入は"
-                + str(v["受入種類数"])
-                + "種類。"
-                + (
-                    " " + "・".join(v["形上の受入牌"]) + "。"
-                    if intent == "acceptance"
-                    else ""
-                )
+                describe_shape("打" + tile_name(tile), v, intent == "acceptance")
             )
         if cs and cs[0].get("tile"):
             top = cs[0]["tile"]
@@ -344,16 +327,10 @@ def answer(g, r, d, q, history, provider="local"):
             ):
                 lines.insert(
                     0,
-                    "手の進みやすさを見ると、"
-                    + tile_name(top)
-                    + "を切ると実戦と同じ向聴数のまま、次に手を進める牌が"
-                    + str(v["受入種類数"] - other["受入種類数"])
-                    + "種類増えます。",
+                    f"{play}と同じ向聴数で、打{tile_name(top)}のほうが"
+                    f"受け入れは{v['受入種類数'] - other['受入種類数']}種類多くなります。",
                 )
-        return (
-            "\n".join(lines)
-            + "\n形上の受入を比較しています。河などに見えている枚数は差し引いていません。"
-        )
+        return "\n".join(lines + [ACCEPTANCE_NOTE])
     return "この質問について牌譜から確かめられる説明を用意できませんでした。この一打では候補の評価差、向聴数と受入、立直者への現物、河・点棒・ドラを調べられます。"
 
 

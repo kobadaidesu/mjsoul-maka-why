@@ -42,7 +42,16 @@ class ReviewTest(unittest.TestCase):
         turn["maka"]["candidates"].append({"tile": "5s", "score": 4})
         turn["maka"].update(actual_score=4, score_delta_vs_best=48)
         self.assertIn("最高評価との差は48", ask("候補の評価差は？"))
-        self.assertIn("聴牌", ask("なぜ打東が推奨？"))
+        comparison = ask("なぜ打東が推奨？")
+        for detail in (
+            "打東なら聴牌。待ちは1種類（五索）",
+            "打五索なら聴牌。待ちは1種類（東）",
+            "打東 52、打五索 4",
+            "最高評価との差は48",
+            "見えている枚数を引く前",
+            "理由は牌譜に残っていません",
+        ):
+            self.assertIn(detail, comparison)
 
         with patch("review_service.cli_answer", return_value="CLI回答") as reply:
             for provider in ("codex", "claude"):
