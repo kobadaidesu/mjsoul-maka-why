@@ -781,12 +781,12 @@ kbd {
   color: #b5c4c5;
   padding: 0;
 }
-.providers > div {
+.provider-tabs {
   display: grid;
   grid-template-columns: 0.88fr 1fr 1.14fr;
   border-bottom: 1px solid var(--line);
 }
-.providers label {
+.provider-tabs label {
   position: relative;
   cursor: pointer;
   display: grid;
@@ -804,15 +804,36 @@ kbd {
   cursor: pointer;
   margin: 0;
 }
-.providers label:hover {
+.provider-tabs label:hover {
   color: white;
 }
-.providers label:has(:checked) {
+.provider-tabs label:has(:checked) {
   color: var(--gold);
   border-color: currentColor;
 }
-.providers label:has(:focus-visible) {
+.provider-tabs label:has(:focus-visible) {
   outline: 2px solid var(--gold);
+}
+#cliSettings {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(118px, 1fr);
+  gap: 10px;
+  margin-top: 9px;
+}
+#cliSettings label {
+  min-width: 0;
+  color: #b5c4c5;
+  font-size: 12px;
+}
+#cliSettings select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px;
+  border: 1px solid #495b5d;
+  background-color: #0f181a;
+  color: var(--paper);
+  font-size: 13px;
 }
 #providerHint {
   color: #acbabc;

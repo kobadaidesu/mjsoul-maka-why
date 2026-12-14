@@ -738,7 +738,48 @@ el("reveal").onclick = () => {
 };
 const reviewThreads = new Map();
 const providerNames = { local: "Mac内AI", codex: "Codex CLI", claude: "Claude Code" };
-const providers = document.querySelector(".providers");
+const providers = document.querySelector(".provider-tabs");
+const cliOptions = JSON.parse(el("cliOptions").textContent);
+const selections = {};
+for (const [provider, models] of Object.entries(cliOptions)) {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem("review.cli." + provider));
+  } catch {}
+  const model = Object.hasOwn(models, saved?.model) ? saved.model : "";
+  const effort = models[model].includes(saved?.effort) ? saved.effort : "";
+  selections[provider] = { model, effort };
+}
+const modelMenu = el("cliModel");
+const effortMenu = el("cliEffort");
+function renderSettings(provider) {
+  el("cliSettings").hidden = provider === "local";
+  if (provider === "local") return;
+  const { model, effort } = selections[provider];
+  const models = cliOptions[provider];
+  modelMenu.replaceChildren();
+  for (const id of Object.keys(models)) {
+    const label = provider === "claude" ? id.charAt(0).toUpperCase() + id.slice(1) : id;
+    option(modelMenu, label || "CLI標準", id);
+  }
+  modelMenu.value = model;
+  effortMenu.replaceChildren(new Option("CLI標準", ""));
+  for (const level of models[model]) option(effortMenu, level, level);
+  effortMenu.value = effort;
+  effortMenu.disabled = !models[model].length;
+}
+
+el("cliSettings").onchange = () => {
+  const model = modelMenu.value;
+  const effort = cliOptions[selectedProvider][model].includes(effortMenu.value)
+    ? effortMenu.value
+    : "";
+  selections[selectedProvider] = { model, effort };
+  try {
+    localStorage.setItem("review.cli." + selectedProvider, JSON.stringify({ model, effort }));
+  } catch {}
+  renderSettings(selectedProvider);
+};
 let selectedProvider = "local";
 providers.querySelector('[value="local"]').checked = true;
 providers.onchange = (event) => {
@@ -760,6 +801,7 @@ function selectThread(ids) {
     });
   }
   activeThread = reviewThreads.get(key);
+  renderSettings(provider);
   el("providerHint").textContent =
     provider === "local"
       ? "このMac内で処理します。外部の利用枠は消費しません。"
@@ -875,6 +917,11 @@ function refreshThread() {
     if (message.role === "回答") {
       const author = document.createElement("strong");
       author.textContent = providerNames[thread.provider];
+      if (message.model || message.effort) {
+        author.textContent +=
+          " · " + (message.model || "CLI標準") + " · " + (message.effort || "Effort標準");
+        author.title = "質問時に指定したモデルと Effort";
+      }
       item.prepend(author);
       const usage = document.createElement("small");
       usage.className = "token-usage";
@@ -899,6 +946,7 @@ async function askQuestion(text) {
   const thread = activeThread,
     question = text.trim();
   if (!question || !thread || thread.pending) return;
+  const settings = selections[thread.provider] ?? {};
   const history = thread.messages
     .slice(-4)
     .map((m) => ({ role: m.role, text: m.text.slice(0, 800) }));
@@ -912,13 +960,19 @@ async function askQuestion(text) {
     const res = await fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ position: thread.ids, provider: thread.provider, question, history }),
+      body: JSON.stringify({
+        position: thread.ids,
+        provider: thread.provider,
+        question,
+        history,
+        ...settings,
+      }),
       signal: AbortSignal.timeout(165000),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "回答を取得できませんでした。");
     if (data.provider !== thread.provider) throw new Error("検討卓のサーバーを更新してください。");
-    thread.messages.push({ role: "回答", text: data.answer, usage: data.usage });
+    thread.messages.push({ role: "回答", text: data.answer, usage: data.usage, ...settings });
     if (activeThread !== thread && thread.provider === selectedProvider) refreshTotal();
   } catch (e) {
     thread.messages.pop();

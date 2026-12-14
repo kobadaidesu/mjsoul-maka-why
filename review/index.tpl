@@ -125,10 +125,14 @@
       </div>
       <fieldset class="providers" aria-describedby="providerHint">
         <legend>回答先</legend>
-        <div>
+        <div class="provider-tabs">
           <label><input type="radio" name="provider" value="local" checked />Mac内AI</label>
           <label><input type="radio" name="provider" value="codex" />Codex CLI</label>
           <label><input type="radio" name="provider" value="claude" />Claude Code</label>
+        </div>
+        <div id="cliSettings" hidden>
+          <label>モデル<select id="cliModel"></select></label>
+          <label>Effort（推論の強さ）<select id="cliEffort"></select></label>
         </div>
         <p id="providerHint"></p>
         <p id="usageTotal" title="ページを開いてから、この回答先で計測できた全局面の合計です。再読み込みでリセットされます。"></p>
