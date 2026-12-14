@@ -634,7 +634,7 @@ for (const game of games) {
   } catch {}
 }
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key) || el("loading")) return;
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
     return;
   if (
@@ -642,7 +642,22 @@ document.addEventListener("keydown", (event) => {
     event.target.closest?.('select,textarea,input:not([type="range"])')
   )
     return;
+  if (event.key === "Enter") {
+    if (
+      activeThread ||
+      event.shiftKey ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      event.target.closest?.("summary, a, button:not(#askTurn):not([aria-current])")
+    )
+      return;
+    event.preventDefault();
+    askLink.click();
+    return;
+  }
   event.preventDefault();
+  // Leave the previously focused control so Enter acts on the new position.
+  if (!activeThread) event.target.closest?.("button")?.blur();
   moveDiscard(event.key === "ArrowRight" ? 1 : -1, event.shiftKey);
 });
 el("step").oninput = (e) => {
@@ -707,8 +722,10 @@ const askLink = el("askTurn");
 document.addEventListener("click", (event) => {
   const popup = document.querySelector(".candidates[open]");
   if (popup && !popup.contains(event.target)) popup.open = false;
+  if (event.detail > 0) event.target.closest(".nav button")?.blur();
 });
-askLink.onclick = () => openQuestion([state.game, state.round, state.step]);
+askLink.onclick = (event) =>
+  openQuestion([state.game, state.round, state.step], event.detail === 0);
 function positionLabel(ids) {
   const [g, r, s] = ids,
     round = games[g].rounds[r],
@@ -724,10 +741,11 @@ function jumpToPosition(ids) {
   updateRoundOptions(games[game]);
   go(step);
 }
-function openQuestion(ids) {
+function openQuestion(ids, focusInput) {
   stopPlay();
   if (location.protocol === "file:") {
     const hash = new URLSearchParams({ ask: ids.join(","), reveal: state.reveal ? "1" : "0" });
+    if (focusInput) hash.set("focus", "1");
     const seat = ownSeat(games[ids[0]]);
     if (seat !== null) hash.set("seat", String(seat));
     location.assign("http://127.0.0.1:18749/#" + hash);
@@ -753,7 +771,7 @@ function openQuestion(ids) {
     el("suggestions").append(button);
   }
   selectThread(ids);
-  el("questionTitle").focus({ preventScroll: true });
+  el(focusInput ? "questionInput" : "questionTitle").focus({ preventScroll: true });
 }
 function refreshThread() {
   const thread = activeThread;
@@ -871,7 +889,7 @@ function restoreQuestion() {
   state.reveal = params.get("reveal") !== "0";
   window.history.replaceState(null, "", location.pathname);
   jumpToPosition(ids);
-  openQuestion(ids);
+  openQuestion(ids, params.get("focus") === "1");
 }
 
 async function start() {
@@ -890,9 +908,9 @@ async function start() {
       if (row) revealTrip(row);
     }).observe(el("trips"));
     selectGame();
+    document.querySelector(".review-layout").inert = false;
     if (location.protocol !== "file:") restoreQuestion();
     el("loading").remove();
-    document.querySelector(".review-layout").inert = false;
   } catch (error) {
     console.error(error);
     el("loading").textContent = "牌を読み込めませんでした。ページを再読み込みしてください。";

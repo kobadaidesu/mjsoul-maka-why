@@ -91,12 +91,11 @@
           <summary>候補をすべて見る</summary>
           <div id="ratings"></div>
         </details>
-        <button id="askTurn" aria-controls="questionPane">
+        <button id="askTurn" aria-controls="questionPane" aria-keyshortcuts="Enter">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 20h16M5 16l1-4L16 2l3 3L9 15zM13 5l3 3" />
           </svg>
-          この一打について質問
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          この一打について質問 <kbd>Enter</kbd>
         </button>
       </section>
       <header class="list-head">
