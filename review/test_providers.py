@@ -4,14 +4,27 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from providers import cli_answer, codex_usage, token_usage
+from providers import (
+    InvalidSelection,
+    cli_answer,
+    codex_models,
+    codex_usage,
+    token_usage,
+)
 
 
 class ProviderTest(unittest.TestCase):
+    @patch(
+        "providers.model_options",
+        return_value={
+            "codex": {"": ["low"], "gpt-test": ["high"]},
+            "claude": {"": ["low"], "sonnet": ["medium", "max"]},
+        },
+    )
     @patch.dict("os.environ", {"OPENAI_API_KEY": "test", "ANTHROPIC_API_KEY": "test"})
     @patch("providers.shutil.which", side_effect=lambda name, path: name)
     @patch("providers._run")
-    def test_account_login_and_prompt(self, run, which):
+    def test_account_login_and_prompt(self, run, which, models):
         def respond(command, cwd, env, prompt="", timeout=0):
             self.assertNotIn("OPENAI_API_KEY", env)
             self.assertNotIn("ANTHROPIC_API_KEY", env)
@@ -94,9 +107,68 @@ class ProviderTest(unittest.TestCase):
                 ),
             )
 
+            command = run.call_args.args[0]
+            self.assertNotIn("--model", command)
+            self.assertNotIn("--effort", command)
+            self.assertFalse(
+                any(x.startswith("model_reasoning_effort=") for x in command)
+            )
+            model, effort = (
+                ("gpt-test", "high") if provider == "codex" else ("sonnet", "max")
+            )
+            cli_answer(
+                provider,
+                {"実戦": "打九索"},
+                "なぜ？",
+                [{"role": "質問", "text": "前の質問"}],
+                model=model,
+                effort=effort,
+            )
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index("--model") + 1], model)
+            if provider == "codex":
+                idx = command.index('model_reasoning_effort="high"')
+                self.assertEqual(command[idx - 1], "-c")
+            else:
+                self.assertEqual(command[command.index("--effort") + 1], "max")
+
+    def test_catalog_and_selection_validation(self):
+        public = {
+            "visibility": "list",
+            "slug": "gpt-test",
+            "supported_reasoning_levels": [{"effort": "low"}, {"effort": "xhigh"}],
+        }
+        models = codex_models(
+            {
+                "models": [
+                    public,
+                    {**public, "visibility": "hide", "slug": "hidden"},
+                    {**public, "slug": "--help"},
+                ]
+            }
+        )
+        self.assertEqual(models, {"gpt-test": ["low", "xhigh"]})
+        with (
+            patch("providers.model_options", return_value={"codex": models}),
+            patch("providers._run") as run,
+        ):
+            for model, effort in [
+                ("gpt-test", "max"),
+                ("hidden", "low"),
+                ("--help", "low"),
+                ([], "low"),
+                ("gpt-test", None),
+            ]:
+                with self.assertRaises(InvalidSelection):
+                    cli_answer("codex", {}, "質問", [], model=model, effort=effort)
+            run.assert_not_called()
+
+    @patch(
+        "providers.model_options", return_value={"codex": {"": []}, "claude": {"": []}}
+    )
     @patch("providers.shutil.which", return_value="cli")
     @patch("providers._run")
-    def test_reject_api_key_logins(self, run, which):
+    def test_reject_api_key_logins(self, run, which, models):
         for provider in ["codex", "claude"]:
             run.reset_mock()
             run.return_value = SimpleNamespace(

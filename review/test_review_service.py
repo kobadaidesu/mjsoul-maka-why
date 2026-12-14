@@ -101,8 +101,13 @@ class ReviewTest(unittest.TestCase):
                     "候補の評価差は？",
                     [],
                     provider,
+                    model="chosen",
+                    effort="low",
                 )
                 self.assertEqual(result, ("CLI回答", None))
+                self.assertEqual(
+                    reply.call_args.kwargs, {"model": "chosen", "effort": "low"}
+                )
                 name, facts, _, _ = reply.call_args.args
                 self.assertEqual(name, provider)
                 self.assertEqual(facts["最高との差"], 48)

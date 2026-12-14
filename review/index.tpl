@@ -148,5 +148,6 @@
       </form>
     </section>
   </div>
+  <script type="application/json" id="cliOptions">CLI_OPTIONS</script>
   <script type="application/octet-stream" id="tile-models">TILE_LIBRARY</script><script id="records" type="application/json">RECORD_DATA</script><script>BUNDLED_CODE</script>
 </html>

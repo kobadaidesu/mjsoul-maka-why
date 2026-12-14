@@ -6,7 +6,7 @@ import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from providers import CLI_NAMES, cli_answer, token_usage
+from providers import CLI_NAMES, InvalidSelection, cli_answer, token_usage
 from records import CACHE
 
 HTML = CACHE.parent / "mjcap-review-table.html"
@@ -143,7 +143,9 @@ def local_model(prompt, *, free=False):
     return payload["answer"].strip(), token_usage(payload.get("usage"), "local")
 
 
-def answer(g, r, d, q, history, provider="local"):
+def answer(g, r, d, q, history, provider="local", *, model="", effort=""):
+    if provider == "local" and (model != "" or effort != ""):
+        raise InvalidSelection
     board = d["board_before"]
     seat = d["seat"]
     m = d.get("maka") or {}
@@ -192,7 +194,7 @@ def answer(g, r, d, q, history, provider="local"):
         if not MODEL.acquire(blocking=False):
             raise RuntimeError("回答中です。少し待ってからもう一度お試しください。")
         try:
-            return cli_answer(provider, facts, q, history)
+            return cli_answer(provider, facts, q, history, model=model, effort=effort)
         finally:
             MODEL.release()
     delta = m.get("score_delta_vs_best")
@@ -416,7 +418,20 @@ class Handler(BaseHTTPRequestHandler):
             g = GAMES[ids[0]]
             r = g["rounds"][ids[1]]
             d = r["decisions"][ids[2]]
-            response, usage = answer(g, r, d, q, history, provider)
+            response, usage = answer(
+                g,
+                r,
+                d,
+                q,
+                history,
+                provider,
+                model=req.get("model", ""),
+                effort=req.get("effort", ""),
+            )
+        except InvalidSelection:
+            return self.reply(
+                400, {"error": "モデルと Effort の組み合わせを確認してください。"}
+            )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return self.reply(400, {"error": "質問または局面を読み取れませんでした。"})
         except subprocess.TimeoutExpired:

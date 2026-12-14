@@ -6,6 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from providers import model_options
 from records import CACHE, load_games
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,9 @@ def render(games, models, script):
     license_text = (HERE / "node_modules/three/LICENSE").read_text(encoding="utf-8")
     data = json.dumps(games, separators=(",", ":"), ensure_ascii=False).replace(
         "<", "\\u003c"
+    )
+    page = page.replace(
+        "CLI_OPTIONS", json.dumps(model_options()).replace("<", "\\u003c")
     )
     page = page.replace("VIEWER_CSS", css)
     page = page.replace("TILE_LIBRARY", base64.b64encode(models).decode("ascii"))

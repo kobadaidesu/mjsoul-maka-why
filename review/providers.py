@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+from functools import cache
 from pathlib import Path
 
 CLI_NAMES = {"codex": "Codex CLI", "claude": "Claude Code"}
@@ -16,6 +18,84 @@ INSTRUCTIONS = """四人麻雀の牌譜を一緒に振り返るつもりで、�
 MAKA 評価は高いほど推奨されます。確率や点数に換算せず、評価のない候補は不明とします。
 受入は見えている牌を引く前の種類数です。河には鳴かれた牌も含まれます。
 牌譜から分かる事実と読みを区別し、MAKA の内部判断は断定しません。"""
+
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def codex_models(catalog):
+    """Keep only public model names and their supported effort levels."""
+    models = {}
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("models"), list):
+        return models
+    for entry in catalog["models"]:
+        if not isinstance(entry, dict) or entry.get("visibility") != "list":
+            continue
+        slug = entry.get("slug")
+        levels = entry.get("supported_reasoning_levels")
+        if not isinstance(slug, str) or not re.fullmatch(
+            r"[a-z0-9][a-z0-9._-]{0,79}", slug
+        ):
+            continue
+        if not isinstance(levels, list):
+            continue
+        models[slug] = [
+            level["effort"]
+            for level in levels
+            if isinstance(level, dict)
+            and level.get("effort")
+            in (*EFFORTS, "minimal", "none", "ultra", "persistent")
+        ]
+    return models
+
+
+@cache
+def model_options():
+    """Read Codex's visible catalog without refreshing it over the network."""
+    try:
+        cache = (
+            Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+            / "models_cache.json"
+        )
+        models = codex_models(json.loads(cache.read_text(encoding="utf-8")))
+    except (ValueError, OSError):
+        models = {}
+    if not models:
+        try:
+            bundled = subprocess.run(
+                ["codex", "debug", "models", "--bundled"],
+                capture_output=True,
+                timeout=5,
+                check=True,
+            )
+            models = codex_models(json.loads(bundled.stdout))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    return {
+        "codex": {"": EFFORTS[:4], **models},
+        "claude": {
+            alias: EFFORTS for alias in ("", "sonnet", "opus", "haiku", "fable")
+        },
+    }
+
+
+class InvalidSelection(ValueError):
+    """The selected model or effort is unavailable for this provider."""
+
+
+def model_args(provider, model, effort):
+    if not isinstance(model, str) or not isinstance(effort, str):
+        raise InvalidSelection
+    levels = model_options()[provider].get(model)
+    if levels is None or (effort and effort not in levels):
+        raise InvalidSelection
+    args = ["--model", model] if model else []
+    if effort:
+        if provider == "codex":
+            args.extend(["-c", f'model_reasoning_effort="{effort}"'])
+        else:
+            args.extend(["--effort", effort])
+    return args
 
 
 def _run(command, cwd, env, prompt="", timeout=10):
@@ -88,7 +168,8 @@ def codex_usage(stdout):
     return None
 
 
-def cli_answer(provider, facts, question, history):
+def cli_answer(provider, facts, question, history, *, model="", effort=""):
+    options = model_args(provider, model, effort)
     name = CLI_NAMES[provider]
     # Finder launches with a minimal PATH. Never inherit API keys or provider overrides.
     env = {
@@ -145,6 +226,7 @@ def cli_answer(provider, facts, question, history):
                 "hooks",
                 "--disable",
                 "multi_agent",
+                *options,
                 "--output-last-message",
                 str(output),
                 "-",
@@ -166,6 +248,7 @@ def cli_answer(provider, facts, question, history):
                 "dontAsk",
                 "--disable-slash-commands",
                 "--no-session-persistence",
+                *options,
                 "--system-prompt",
                 INSTRUCTIONS,
             ]
@@ -180,6 +263,6 @@ def cli_answer(provider, facts, question, history):
             usage = token_usage(response.get("usage"), "claude")
         if result.returncode or not isinstance(text, str) or not text.strip():
             raise RuntimeError(
-                f"{name} から回答を取得できません。ログイン、利用上限、CLIのバージョンを確認してください。"
+                f"{name} から回答を取得できません。モデル・Effort、ログイン、利用上限、CLIのバージョンを確認してください。"
             )
         return text.strip(), usage
