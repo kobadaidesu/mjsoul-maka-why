@@ -1,0 +1,14 @@
+{
+  "name": "mjcap-review",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test && python3 -m unittest discover"
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "rolldown": "1.2.11"
+  }
+}
