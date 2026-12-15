@@ -1,6 +1,13 @@
-import { setupReplay } from "./replay-link.js";
+import { evaluationWatcher, setupReplay } from "./replay-link.js";
 import { choices, defaults, normalizeStyle, stylePrompt } from "./answer-style.js";
-import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
+import {
+  mergeEvaluation,
+  positionRef,
+  assessment,
+  discardKind,
+  nextDiscard,
+  seatTiles,
+} from "./replay.js";
 import { weave, tableEdge, consoleBase } from "./furniture.js";
 import * as THREE from "three";
 import {
@@ -406,7 +413,7 @@ function resize() {
 }
 const manualSeats = new Map();
 function seatKey(game) {
-  return "mjcap-seat/" + game.date + "/" + game.rounds.length;
+  return "mjcap-seat/" + game.key;
 }
 function ownSeat(game) {
   if (Number.isInteger(game.self)) return game.self;
@@ -628,6 +635,7 @@ function selectGame() {
   state.round = 0;
   updateRoundOptions(games[state.game]);
   pickRound(0);
+  watchEvaluation(games[state.game]);
 }
 
 let timer = null;
@@ -684,19 +692,56 @@ el("manualSeat").onchange = (e) => {
 function addGame(game, index) {
   option(el("games"), game.date + " " + game.rounds.length + "局", index);
   try {
-    const value = localStorage.getItem(seatKey(game));
+    let value = localStorage.getItem(seatKey(game));
+    if (value === null && games.includes(game)) {
+      const oldKey = (g) => "mjcap-seat/" + g.date + "/" + g.rounds.length;
+      if (games.filter((g) => oldKey(g) === oldKey(game)).length === 1) {
+        value = localStorage.getItem(oldKey(game));
+        if (value !== null) {
+          localStorage.setItem(seatKey(game), value);
+          localStorage.removeItem(oldKey(game));
+        }
+      }
+    }
     if (value !== null && /^[0-3]$/.test(value) && Number(value) < game.seats)
       manualSeats.set(game, Number(value));
   } catch {}
 }
 games.forEach(addGame);
+function updateEvaluation(game, next) {
+  if (!mergeEvaluation(game, next)) return false;
+  if (game !== games[state.game]) return true;
+  const round = game.rounds[state.round],
+    turn = round.decisions[state.step],
+    seat = ownSeat(game);
+  const top = el("trips").scrollTop;
+  updateRoundOptions(game);
+  paintTrips(game, round);
+  el("trips").scrollTop = top;
+  compare(turn, seatWind(round, turn.seat), seat);
+  renderHand(round, turn, seat ?? game.rounds[0].dealer_seat);
+  resize();
+  if (activeThread && games[activeThread.ids[0]] === game) {
+    showQuestionDetails(activeThread.ids);
+    refreshThread();
+  }
+  return true;
+}
+const watchEvaluation = evaluationWatcher(el, games, updateEvaluation);
 setupReplay(
   el,
   games,
-  (extra, index) => {
+  (extra, index, updated) => {
     for (const game of extra) {
       addGame(game, games.length);
       games.push(game);
+    }
+    if (updated) {
+      if (updated.key !== games[index]?.key) throw new Error("牌譜を再読み込みしてください。");
+      if (updateEvaluation(games[index], updated) && index === state.game) {
+        watchEvaluation(games[index]);
+        return;
+      }
     }
     document.querySelector(".review-layout").classList.remove("empty");
     el("games").value = String(index);
@@ -877,7 +922,8 @@ providers.onchange = (event) => {
 
 function selectThread(ids) {
   const provider = selectedProvider;
-  const key = [provider, ...ids].join(",");
+  const ref = positionRef(games[ids[0]], ids[1], ids[2]);
+  const key = [provider, ref.key, ref.hand, ref.action].join(",");
   if (!reviewThreads.has(key)) {
     reviewThreads.set(key, {
       ids: [...ids],
@@ -919,6 +965,7 @@ function positionLabel(ids) {
 function jumpToPosition(ids) {
   stopPlay();
   const [game, round, step] = ids;
+  if (state.game !== game) watchEvaluation(games[game]);
   state.game = game;
   state.round = round;
   el("games").value = String(game);
@@ -937,6 +984,11 @@ function openQuestion(ids, focusInput) {
   }
   document.querySelector(".review-layout").classList.add("asking");
   el("questionPane").hidden = false;
+  showQuestionDetails(ids);
+  selectThread(ids);
+  el(focusInput ? "questionInput" : "questionTitle").focus({ preventScroll: true });
+}
+function showQuestionDetails(ids) {
   el("pinLabel").textContent = positionLabel(ids);
   const turn = games[ids[0]].rounds[ids[1]].decisions[ids[2]];
   showComparison(turn, ownSeat(games[ids[0]]), el("pinBest"), el("pinActual"), el("pinGap"));
@@ -954,8 +1006,6 @@ function openQuestion(ids, focusInput) {
     button.onclick = () => askQuestion(question);
     el("suggestions").append(button);
   }
-  selectThread(ids);
-  el(focusInput ? "questionInput" : "questionTitle").focus({ preventScroll: true });
 }
 const counts = new Intl.NumberFormat("ja-JP");
 function usageLabel(provider, usage) {
@@ -1011,6 +1061,8 @@ function refreshThread() {
           " · " + (message.model || "CLI標準") + " · " + (message.effort || "Effort標準");
         author.title = "質問時に指定したモデルと Effort";
       }
+      if (message.revision && message.revision !== games[thread.ids[0]].revision)
+        author.textContent += " · 評価更新前";
       item.prepend(author);
       const usage = document.createElement("small");
       usage.className = "token-usage";
@@ -1036,6 +1088,7 @@ async function askQuestion(text) {
     question = text.trim();
   if (!question || !thread || thread.pending) return;
   const settings = selections[thread.provider] ?? {};
+  const ref = positionRef(games[thread.ids[0]], thread.ids[1], thread.ids[2]);
   const history = thread.messages
     .slice(-4)
     .map((m) => ({ role: m.role, text: m.text.slice(0, 800) }));
@@ -1051,6 +1104,7 @@ async function askQuestion(text) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         position: thread.ids,
+        ref,
         provider: thread.provider,
         question,
         history,
@@ -1062,7 +1116,13 @@ async function askQuestion(text) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "回答を取得できませんでした。");
     if (data.provider !== thread.provider) throw new Error("検討卓のサーバーを更新してください。");
-    thread.messages.push({ role: "回答", text: data.answer, usage: data.usage, ...settings });
+    thread.messages.push({
+      role: "回答",
+      text: data.answer,
+      usage: data.usage,
+      revision: ref.revision,
+      ...settings,
+    });
     if (activeThread !== thread && thread.provider === selectedProvider) refreshTotal();
   } catch (e) {
     thread.messages.pop();

@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
+import {
+  mergeEvaluation,
+  positionRef,
+  assessment,
+  discardKind,
+  nextDiscard,
+  seatTiles,
+} from "./replay.js";
 
 test("arrow navigation follows the same seat across dealer repeats", () => {
   const game = {
@@ -73,4 +80,31 @@ test("river matches include every copy in the same suit, including red fives", (
     const matches = rivers.flat().filter((code) => discardKind(code) === discardKind(tile));
     assert.deepEqual(matches, expected);
   }
+});
+
+test("a late report stays on its original game and hand across repeats", () => {
+  const game = {
+    key: "local-a",
+    revision: "v1",
+    evaluated: false,
+    rounds: [1, 2].map((hand_index) => ({
+      hand_index,
+      decisions: [{ action_index: hand_index * 12, discard: "4p", seat: 1 }],
+    })),
+  };
+  const next = structuredClone(game);
+  next.evaluated = true;
+  next.revision = "v2";
+  next.rounds[1].decisions[0].maka = { actual_score: 34 };
+  assert.equal(mergeEvaluation(game, { ...next, key: "different" }), false);
+  assert.throws(() => mergeEvaluation(game, { ...next, rounds: next.rounds.toReversed() }));
+  assert.equal(mergeEvaluation(game, next), true);
+  assert.deepEqual(positionRef(game, 1, 0), {
+    key: "local-a",
+    hand: 2,
+    action: 24,
+    revision: "v2",
+  });
+  assert.equal(game.rounds[1].decisions[0].maka.actual_score, 34);
+  assert.equal(mergeEvaluation(game, next), false);
 });

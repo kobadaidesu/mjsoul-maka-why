@@ -279,3 +279,16 @@ class ImportTest(unittest.TestCase):
             service.register_game(game, 1)
             self.assertEqual(service.GAMES[0]["revision"], "v2")
             save.assert_called_once()
+
+    def test_stop_only_affects_the_visible_replay(self):
+        scan = replay.Scan(GAME)
+        scan.thread = SimpleNamespace(is_alive=lambda: True)
+        with patch.object(replay, "current", scan):
+            replay.replay_request(
+                {"action": "stop", "key": replay.game_key(OTHER)}, None
+            )
+            self.assertFalse(scan.stop.is_set())
+            replay.replay_request(
+                {"action": "stop", "key": replay.game_key(GAME)}, None
+            )
+            self.assertTrue(scan.stop.is_set())

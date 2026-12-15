@@ -50,3 +50,48 @@ export function assessment(turn) {
 export function discardKind(code) {
   return code[0] === "0" ? "5" + code[1] : code;
 }
+
+// Keep local references stable across reordering and repeat dealer hands.
+export function positionRef(game, round, step) {
+  const hand = game.rounds[round];
+  return {
+    key: game.key,
+    hand: hand.hand_index,
+    action: hand.decisions[step].action_index,
+    revision: game.revision,
+  };
+}
+
+// A late result may enrich an existing replay, never move any of its turns.
+export function mergeEvaluation(game, next) {
+  if (
+    !next ||
+    game.key !== next.key ||
+    game.revision === next.revision ||
+    !next.evaluated ||
+    game.evaluated
+  )
+    return false;
+  const same =
+    game.rounds.length === next.rounds.length &&
+    game.rounds.every((hand, i) => {
+      const fresh = next.rounds[i];
+      return (
+        hand.hand_index === fresh.hand_index &&
+        hand.decisions.length === fresh.decisions.length &&
+        hand.decisions.every((turn, j) => {
+          const other = fresh.decisions[j];
+          return (
+            turn.action_index === other.action_index &&
+            turn.discard === other.discard &&
+            turn.seat === other.seat
+          );
+        })
+      );
+    });
+  if (!same) throw new Error("牌譜と評価の局面が一致しません。");
+  game.rounds = next.rounds;
+  game.revision = next.revision;
+  game.evaluated = true;
+  return true;
+}

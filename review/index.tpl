@@ -72,6 +72,11 @@
           </svg>
         </button>
       </div>
+      <div id="evaluationNotice" hidden>
+        <span id="evaluationText" role="status"></span>
+        <button type="button" id="stopReceiving" hidden>受信終了</button>
+        <button type="button" id="checkEvaluation">再確認</button>
+      </div>
       <label id="manualLabel" hidden
         >自分の席
         <select id="manualSeat"></select

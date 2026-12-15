@@ -366,8 +366,22 @@ def refresh_game(req, register):
 def replay_request(req, register):
     global current
     game_id, action = req.get("id"), req.get("action")
-    if action == "refresh":
-        return refresh_game(req, register)
+    if action in ("refresh", "stop"):
+        with LOCK:
+            receiving = bool(
+                current
+                and current.thread.is_alive()
+                and not current.stop.is_set()
+                and game_key(current.game_id) == req.get("key")
+            )
+            if action == "stop":
+                if receiving:
+                    current.stop.set()
+                return {"state": "stopped"}
+        result = refresh_game(req, register)
+        if receiving:
+            result["receiving"] = True
+        return result
     if not isinstance(game_id, str) or not GAME_ID.fullmatch(game_id):
         raise ValueError
     if action not in ("lookup", "start", "status", "finish"):

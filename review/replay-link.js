@@ -10,7 +10,7 @@ export function replayLink(value) {
 
 const messages = {
   missing:
-    "このMacに対局の記録がありません。初回は専用Chromeで牌譜を開き、MAKAを表示してください。次回から貼り付けだけで開けます。",
+    "このMacにまだ記録がありません。この画面を開いている間に牌譜が追加されると、自動で表示します。専用Chromeで取り込む場合は「雀魂で開く」を押してください。",
   evidence: "受信記録の復元に必要な設定を特定できません。検討卓の設定を確認してください。",
   unsupported: "この牌譜に表示できる四人麻雀の局面がありません。",
   starting: "専用Chromeを準備しています…",
@@ -48,7 +48,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
     dialog.showModal();
     input.focus();
   }
-  function lookup(action = "lookup") {
+  function lookup(action = "lookup", background = false) {
     const link = replayLink(input.value);
     if (!link) {
       status.textContent = "雀魂の「牌譜を共有」でコピーしたURLを貼り付けてください。";
@@ -56,7 +56,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
     }
     const ticket = ++version;
     clearTimeout(timer);
-    if (action === "lookup") {
+    if (action === "lookup" && !background) {
       input.value = link.url;
       input.setSelectionRange(0, 0);
       input.scrollLeft = 0;
@@ -65,7 +65,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
     if (action === "start") status.textContent = messages.starting;
     if (action === "finish") status.textContent = messages.decoding;
     input.readOnly = scanning = action !== "lookup";
-    if (action !== "status")
+    if (action !== "status" && !background)
       el("scanReplay").hidden = el("finishReplay").hidden = el("findReplay").hidden = true;
 
     fetch("/replay", {
@@ -75,6 +75,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
         action,
         id: link.id,
         known: games.length,
+        revisions: games.map((game) => game.revision),
         link: action === "start" ? link.url : undefined,
       }),
       signal: AbortSignal.timeout(30000),
@@ -87,7 +88,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
         if (state === "ready") {
           scanning = false;
           close();
-          openGame(data.games, data.index);
+          openGame(data.games, data.index, data.updated);
           return;
         }
         const waiting = ["starting", "listening", "decoding", "saved"].includes(state);
@@ -101,6 +102,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
         el("finishReplay").textContent = data.record ? "評価なしで開く" : "取り込みを終了";
         el("findReplay").hidden = waiting || !el("scanReplay").hidden;
         if (waiting) timer = setTimeout(() => lookup("status"), 900);
+        else if (state === "missing") timer = setTimeout(() => lookup("lookup", true), 8000);
       })
       .catch(() => {
         if (ticket !== version) return;
@@ -150,4 +152,87 @@ export function setupReplay(el, games, openGame, stopPlay) {
   });
   el("scanReplay").onclick = () => lookup("start");
   el("finishReplay").onclick = () => lookup("finish");
+}
+
+// Poll only while the selected replay lacks a report. The server checks file
+// stamps before decoding. Never launch a browser or start an analysis here.
+export function evaluationWatcher(el, games, apply) {
+  const notice = el("evaluationNotice"),
+    text = el("evaluationText");
+  let target,
+    timer,
+    version = 0;
+  async function check() {
+    const game = target,
+      ticket = ++version;
+    clearTimeout(timer);
+    if (!game || game.evaluated || location.protocol === "file:") {
+      notice.hidden = true;
+      return;
+    }
+    notice.hidden = false;
+    el("checkEvaluation").disabled = true;
+    if (!text.textContent) text.textContent = "MAKA評価を確認中…";
+    try {
+      const response = await fetch("/replay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "refresh",
+          key: game.key,
+          revision: game.revision,
+          known: games.length,
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const data = await response.json();
+      if (ticket !== version) return;
+      if (!response.ok) throw new Error();
+      if (data.state === "ready" && apply(game, data.updated)) {
+        notice.hidden = true;
+        return;
+      }
+      el("stopReceiving").hidden = !data.receiving;
+      el("checkEvaluation").hidden = !!data.receiving;
+      text.textContent = data.receiving
+        ? "専用ChromeでMAKA受信待ち"
+        : data.state === "evidence"
+          ? "MAKA復元設定を確認してください"
+          : "MAKA評価なし・自動確認中";
+    } catch {
+      if (ticket === version) text.textContent = "MAKA評価を確認できません";
+    } finally {
+      if (ticket === version) {
+        el("checkEvaluation").disabled = false;
+        if (!game.evaluated && !document.hidden) timer = setTimeout(check, 8000);
+      }
+    }
+  }
+  el("checkEvaluation").onclick = check;
+  el("stopReceiving").onclick = async () => {
+    const game = target;
+    try {
+      await fetch("/replay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "stop", key: game.key }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      if (target === game) text.textContent = "受信終了を確認できません";
+      return;
+    }
+    if (target === game) check();
+  };
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(timer);
+    if (!document.hidden && target && !target.evaluated) check();
+  });
+  return (game) => {
+    target = game;
+    el("stopReceiving").hidden = true;
+    el("checkEvaluation").hidden = false;
+    text.textContent = "";
+    check();
+  };
 }
