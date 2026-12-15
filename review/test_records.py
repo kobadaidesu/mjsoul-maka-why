@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from records import collect_games
 
@@ -32,8 +35,14 @@ class RecordsTest(unittest.TestCase):
                 }
             }
 
-        games = collect_games(call)
-        self.assertEqual(calls, [0, 1, 2])
+        with tempfile.TemporaryDirectory() as tmp, patch("records.ROOT", Path(tmp)):
+            games = collect_games(call)
+            self.assertEqual(games[0]["key"], collect_games(call)[0]["key"])
+            self.assertEqual(
+                (Path(tmp) / "data/privacy.key").stat().st_mode & 0o777, 0o600
+            )
+            self.assertEqual([r["hand_index"] for r in games[0]["rounds"]], [0, 2])
+        self.assertEqual(calls, [0, 1, 2] * 2)
         self.assertEqual(len(games), 1)
         self.assertNotIn("game_uuid", games[0])
         self.assertEqual(games[0]["self"], 0)

@@ -359,18 +359,59 @@ RECORDS = re.compile(
 )
 
 
-def register_game(game, known):
-    # Keep indices stable for open tabs, including in-flight questions.
+PAGE_LOCK = threading.Lock()
+PREVIOUS = {}
+
+
+def register_game(game, known, revisions=()):
+    # Replace only a verified edition of the same game. Other tabs retain indices.
     global PAGE
-    if type(known) is not int or not 0 <= known <= len(GAMES):
-        raise ValueError
-    if game not in GAMES:
-        updated = records_json([*GAMES, game]).encode()
-        page = RECORDS.sub(lambda m: m[1] + updated + m[3], PAGE, count=1)
-        save_page(page)
-        GAMES.append(game)
-        PAGE = page
-    return {"state": "ready", "index": GAMES.index(game), "games": GAMES[known:]}
+    with PAGE_LOCK:
+        if type(known) is not int or not 0 <= known <= len(GAMES):
+            raise ValueError
+        index = next(
+            (i for i, g in enumerate(GAMES) if g["key"] == game["key"]), len(GAMES)
+        )
+        old = GAMES[index] if index < len(GAMES) else None
+        if old and old["evaluated"] and not game["evaluated"]:
+            game = old
+        if old is None or old["revision"] != game["revision"]:
+            games = GAMES.copy()
+            games[index : index + 1] = [game]
+            encoded = records_json(games).encode()
+            page = RECORDS.sub(lambda m: m[1] + encoded + m[3], PAGE, count=1)
+            save_page(page)
+            if old is not None:
+                PREVIOUS[old["key"]] = old
+                if len(PREVIOUS) > 8:
+                    PREVIOUS.pop(next(iter(PREVIOUS)))
+            GAMES[index : index + 1] = [game]
+            PAGE = page
+        result = {"state": "ready", "index": index, "games": GAMES[known:]}
+        if index < known and game["revision"] not in revisions:
+            result["updated"] = game
+        return result
+
+
+def question_position(ids, ref):
+    if ref is None:
+        game = GAMES[ids[0]]
+        hand = game["rounds"][ids[1]]
+        return game, hand, hand["decisions"][ids[2]]
+    with PAGE_LOCK:
+        game = GAMES[ids[0]]
+        if game["key"] != ref["key"]:
+            raise ValueError
+        if game["revision"] != ref["revision"]:
+            game = PREVIOUS.get(ref["key"])
+        if not game or game["revision"] != ref["revision"]:
+            raise ValueError
+    for hand in game["rounds"]:
+        if hand["hand_index"] == ref["hand"]:
+            for turn in hand["decisions"]:
+                if turn["action_index"] == ref["action"]:
+                    return game, hand, turn
+    raise ValueError
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -426,8 +467,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(req, dict):
                 raise TypeError
             if self.path == "/replay":
+                revisions = req.get("revisions", [])
+                if not isinstance(revisions, list):
+                    raise ValueError
                 result = replay_request(
-                    req, lambda game: register_game(game, req.get("known"))
+                    req, lambda game: register_game(game, req.get("known"), revisions)
                 )
                 return self.reply(200, result)
             if not isinstance(req.get("question"), str):
@@ -459,9 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             ):
                 raise ValueError
-            g = GAMES[ids[0]]
-            r = g["rounds"][ids[1]]
-            d = r["decisions"][ids[2]]
+            g, r, d = question_position(ids, req.get("ref"))
             response, usage = answer(
                 g,
                 r,
@@ -503,7 +545,15 @@ class Handler(BaseHTTPRequestHandler):
                     else "回答を取得できませんでした。再試行してください。"
                 },
             )
-        self.reply(200, {"answer": response, "provider": provider, "usage": usage})
+        self.reply(
+            200,
+            {
+                "answer": response,
+                "provider": provider,
+                "usage": usage,
+                "revision": g.get("revision"),
+            },
+        )
 
 
 if __name__ == "__main__":

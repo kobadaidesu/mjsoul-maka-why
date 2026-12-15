@@ -10,3 +10,5 @@ privacy.key
 
 /review/node_modules/
 /review/__pycache__/
+
+/internal/privacy/__pycache__/

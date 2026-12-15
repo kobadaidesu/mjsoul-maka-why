@@ -10,9 +10,12 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
+from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 
-from records import ROOT, load_games
+from records import ROOT, game_key, load_games
 
 GAMES_DIR = ROOT / "data/games"
 GAME_ID = re.compile(r"[0-9]{6}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -38,23 +41,115 @@ def has_payload(path, needle):
         return data.find(needle) >= 0
 
 
-def recover_game(game_id):
-    captures = ROOT / "data/captures"
+_locks = weakref.WeakValueDictionary()
+_checked = OrderedDict()
+
+
+def game_lock(game_id):
+    with LOCK:
+        return _locks.setdefault(game_id, threading.Lock())
+
+
+def stamp(path):
+    stat = path.stat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def sources():
     evidence = ROOT / ".cache/mjcap"
+    paths = [
+        *(ROOT / "data/captures").glob("*.jsonl"),
+        *evidence.glob("liqi/*.meta.json"),
+        *evidence.glob("protocol/*.json"),
+    ]
+    return tuple(sorted((path, stamp(path)) for path in paths if not path.is_symlink()))
+
+
+@lru_cache(maxsize=512)
+def contains_id(path, version, needle):
+    # Include the file version in the key so growing journals are rescanned.
+    return has_payload(path, needle)
+
+
+def add_evaluation(stored, candidate):
+    """Upgrade a saved game only when the original sequence and boards agree."""
+    version = stamp(stored)
+    document = json.loads(stored.read_bytes())
+    old, new = document["game"], candidate["game"]
+    if (
+        old.get("maka_uuid")
+        or new.get("maka_uuid") != stored.stem
+        or old.get("game_uuid") != stored.stem
+        or new.get("game_uuid") != stored.stem
+        or document.get("schema_version") != candidate.get("schema_version")
+        or old.get("record_version") != new.get("record_version")
+        or old.get("seats") != new.get("seats")
+        or not old.get("rounds")
+        or len(old["rounds"]) != len(new["rounds"])
+    ):
+        return False
+    for before, after in zip(old["rounds"], new["rounds"], strict=True):
+        for field in (
+            "hand_index",
+            "first_action_index",
+            "dealer_seat",
+            "scores_start",
+            "end_scores",
+        ):
+            if before.get(field) != after.get(field):
+                return False
+        if len(before["decisions"] or []) != len(after["decisions"] or []):
+            return False
+        for actual, updated in zip(
+            before["decisions"] or [], after["decisions"] or [], strict=True
+        ):
+            if actual != {k: v for k, v in updated.items() if k != "maka"}:
+                return False
+            if "maka" in updated:
+                actual["maka"] = updated["maka"]
+        for field in ("maka_ratings", "maka_side_evaluations"):
+            if field in after:
+                before[field] = after[field]
+        if after.get("issues"):
+            before["issues"] = list(
+                dict.fromkeys((before.get("issues") or []) + after["issues"])
+            )
+    if new.get("issues"):
+        old["issues"] = list(dict.fromkeys((old.get("issues") or []) + new["issues"]))
+    old["maka_uuid"] = stored.stem
+    # Preserve self seat and capture time from the original reconstruction.
+    with tempfile.TemporaryDirectory(dir=stored.parent) as staging:
+        with tempfile.NamedTemporaryFile(dir=staging, delete=False) as out:
+            out.write(json.dumps(document, ensure_ascii=False, indent=2).encode())
+            out.flush()
+            os.fsync(out.fileno())
+        if stamp(stored) != version:
+            return False
+        Path(out.name).replace(stored)
+    return True
+
+
+def recover_game(game_id, snapshot=None):
+    snapshot = sources() if snapshot is None else snapshot
+    stored = GAMES_DIR / (game_id + ".json")
+    upgrade = stored.is_file()
     needle = game_id.encode("ascii").hex().encode("ascii")
-    journals = sorted(
-        captures.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True
-    )
-    candidates = (path for path in journals if has_payload(path, needle))
-    metadata = list(evidence.glob("liqi/*.meta.json"))
-    protocols = list(evidence.glob("protocol/*.json"))
-    best = None
+    metadata = [p for p, _ in snapshot if p.name.endswith(".meta.json")]
+    protocols = [p for p, _ in snapshot if p.parent.name == "protocol"]
+    candidates = [
+        path
+        for path, version in sorted(snapshot, key=lambda pair: -pair[1][2])
+        if path.suffix == ".jsonl" and contains_id(path, version, needle)
+    ]
+    if not candidates:
+        return "missing"
+    if len(metadata) != 1 or len(protocols) != 1:
+        return "evidence"
     GAMES_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=GAMES_DIR) as staging:
-        for index, path in enumerate(candidates):
-            if len(metadata) != 1 or len(protocols) != 1:
-                return "evidence"
-            target = Path(staging) / str(index)
+
+        def decode(path, report=None):
+            target = Path(tempfile.mkdtemp(dir=staging)) / "games"
             command = [
                 ROOT / "bin/mjcap",
                 "decode",
@@ -67,11 +162,12 @@ def recover_game(game_id):
                 "--games-dir",
                 target,
                 "--login-from-captures",
-                captures,
-                path,
+                ROOT / "data/captures",
             ]
+            if report:
+                command.extend(["--report-capture", report])
             result = subprocess.run(
-                command,
+                [*command, path],
                 check=False,
                 cwd=ROOT,
                 stdin=subprocess.DEVNULL,
@@ -79,23 +175,33 @@ def recover_game(game_id):
                 stderr=subprocess.DEVNULL,
                 timeout=15,
             )
-            file = target / (game_id + ".json")
+            file = target / stored.name
             if result.returncode or not file.is_file():
-                continue
-            game = json.loads(file.read_bytes())["game"]
-            if game.get("game_uuid") != game_id:
-                continue
-            if game.get("maka_uuid") == game_id:
-                best = file
-                break
-            if best is None:
-                best = file
-        if best is not None:
-            try:
-                os.link(best, GAMES_DIR / best.name)
-            except FileExistsError:
-                pass
-            return "saved"
+                return None
+            doc = json.loads(file.read_bytes())
+            if doc["game"].get("game_uuid") != game_id:
+                return None
+            if not upgrade:
+                try:
+                    os.link(file, stored)
+                except FileExistsError:
+                    pass
+                return "saved"
+            if doc["game"].get("maka_uuid") == game_id:
+                return "saved" if add_evaluation(stored, doc) else "conflict"
+            return "board"
+
+        board = None
+        for path in candidates:
+            result = decode(path)
+            if result == "saved":
+                return result
+            if result == "board" and board is None:
+                board = path
+        if board:
+            for path in candidates:
+                if path != board and decode(board, path) == "saved":
+                    return "saved"
     return "missing"
 
 
@@ -139,15 +245,16 @@ class Scan:
             GAMES_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=GAMES_DIR) as staging:
                 self.capture(staging)
-                path = self.game_id + ".json"
-                try:
-                    # Publish only the requested game, never overwrite another scan.
-                    os.link(os.path.join(staging, path), GAMES_DIR / path)
-                except FileExistsError:
-                    pass
-                except FileNotFoundError:
-                    self.state = "mismatch" if self.record else "empty"
-                    return
+                file = Path(staging) / (self.game_id + ".json")
+                with game_lock(self.game_id):
+                    if not file.is_file():
+                        self.state = "mismatch" if self.record else "empty"
+                        return
+                    stored = GAMES_DIR / file.name
+                    try:
+                        os.link(file, stored)
+                    except FileExistsError:
+                        add_evaluation(stored, json.loads(file.read_bytes()))
                 self.state = "saved"
         except (OSError, subprocess.SubprocessError):
             self.state = "failed"
@@ -197,33 +304,99 @@ class Scan:
                 raise subprocess.CalledProcessError(code, command)
 
 
+def recover_changed(game_id, stored):
+    # Coalesce concurrent requests and retry an unsuccessful search only when
+    # a journal, its binding, or the stored reconstruction changes.
+    snapshot = sources()
+    token = (stamp(stored) if stored.is_file() else None, snapshot)
+    key = game_key(game_id)
+    with LOCK:
+        if _checked.get(key) == token:
+            return "unchanged"
+    state = recover_game(game_id, snapshot)
+    if state == "missing":
+        with LOCK:
+            _checked[key] = token
+            if len(_checked) > 64:
+                _checked.popitem(last=False)
+    return state
+
+
+@lru_cache(maxsize=4)
+def read_stored(stored, version):
+    # Call under the per-game lock. A replacement inode invalidates this edition.
+    return load_games(stored.stem)
+
+
+@lru_cache(maxsize=64)
+def saved_report(stored, version):
+    game = json.loads(stored.read_bytes())["game"]
+    if game.get("game_uuid") != stored.stem:
+        raise ValueError
+    return game.get("maka_uuid") == stored.stem
+
+
+def refresh_game(req, register):
+    # Background requests only carry an opaque key from the local viewer.
+    key = req.get("key")
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key):
+        raise ValueError
+    stored = next(
+        (
+            p
+            for p in GAMES_DIR.glob("*.json")
+            if GAME_ID.fullmatch(p.stem) and game_key(p.stem) == key
+        ),
+        None,
+    )
+    if not stored:
+        return {"state": "missing"}
+    with game_lock(stored.stem):
+        # A second tab or an offline import may have updated the same file.
+        if not saved_report(stored, stamp(stored)):
+            state = recover_changed(stored.stem, stored)
+            if state != "saved":
+                return {"state": "evidence" if state == "evidence" else "unchanged"}
+        games = read_stored(stored, stamp(stored))
+        if not games:
+            return {"state": "unsupported"}
+        return register(games[0])
+
+
 def replay_request(req, register):
     global current
     game_id, action = req.get("id"), req.get("action")
+    if action == "refresh":
+        return refresh_game(req, register)
     if not isinstance(game_id, str) or not GAME_ID.fullmatch(game_id):
         raise ValueError
     if action not in ("lookup", "start", "status", "finish"):
         raise ValueError
-    with LOCK:
+    with game_lock(game_id):
         stored = GAMES_DIR / (game_id + ".json")
-        active = current and current.thread.is_alive()
+        with LOCK:
+            active = current and current.thread.is_alive()
+            same = active and current.game_id == game_id
+            if same and action == "finish":
+                current.stop.set()
+            if same and not (action == "status" and current.record):
+                return {"state": current.state, "record": current.record}
         if (
-            action == "lookup"
-            and not stored.is_file()
-            and not (active and current.game_id == game_id)
-            and recover_game(game_id) == "evidence"
+            not stored.is_file()
+            and (action == "lookup" or same)
+            and recover_changed(game_id, stored) == "evidence"
         ):
             return {"state": "evidence"}
         if stored.is_file():
-            games = load_games(game_id)
+            games = read_stored(stored, stamp(stored))
             if not games:
                 return {"state": "unsupported"}
-            return register(games[0])
-        if active:
+            if action != "start" or games[0].get("evaluated"):
+                return register(games[0])
+    with LOCK:
+        if current and current.thread.is_alive():
             if current.game_id != game_id:
                 return {"state": "busy"}
-            if action == "finish":
-                current.stop.set()
             return {"state": current.state, "record": current.record}
         if action == "start":
             link = req.get("link")

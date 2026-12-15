@@ -1,7 +1,9 @@
 """Read stored four-player discard decisions from the local mjcap MCP server."""
 
+import hashlib
 import json
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -9,10 +11,17 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache" / "review-qa"
 
 
+sys.path.insert(0, str(ROOT / "internal"))
+from privacy.replay import replay_key
+
+
+def game_key(game_id):
+    return replay_key(game_id, ROOT / "data/privacy.key")
+
+
 def collect_games(call, game_id=None):
     games = []
-    # MCP defaults to the newest 20 games. A link may refer to any older replay.
-    params = {"limit": 2147483647} if game_id else {}
+    params = {"game_uuid": game_id} if game_id else {}
     for meta in call("list_games", params).get("games") or []:
         if game_id is not None and meta["game_uuid"] != game_id:
             continue
@@ -32,6 +41,7 @@ def collect_games(call, game_id=None):
             if decisions:
                 rounds.append(
                     {
+                        "hand_index": hand.get("hand_index", index),
                         "dealer_seat": hand["dealer_seat"],
                         "label": hand["label"],
                         "maka_ratings": hand.get("maka_ratings") or [],
@@ -39,14 +49,18 @@ def collect_games(call, game_id=None):
                     }
                 )
         if rounds:
-            games.append(
-                {
-                    "seats": 4,
-                    "self": meta.get("self_seat"),
-                    "date": date,
-                    "rounds": rounds,
-                }
-            )
+            game = {
+                "key": game_key(meta["game_uuid"]),
+                "seats": 4,
+                "self": meta.get("self_seat"),
+                "date": date,
+                "rounds": rounds,
+                "evaluated": bool(meta.get("maka_joined")),
+            }
+            game["revision"] = hashlib.sha256(
+                json.dumps(game, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()[:20]
+            games.append(game)
     return games
 
 

@@ -14,10 +14,18 @@ OTHER = "260101-89abcdef-0000-1111-2222-444444444444"
 
 
 class ImportTest(unittest.TestCase):
+    def setUp(self):
+        replay._checked.clear()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        secret = patch("records.ROOT", Path(temp.name))
+        secret.start()
+        self.addCleanup(secret.stop)
+
     def test_find_matching_game_only(self):
         def call(tool, args):
             if tool == "list_games":
-                self.assertGreater(args["limit"], 20)
+                self.assertEqual(args, {"game_uuid": GAME})
                 return {
                     "games": [
                         {"game_uuid": key, "seats": 4, "rounds": 1}
@@ -49,7 +57,12 @@ class ImportTest(unittest.TestCase):
             for key in ("../" + GAME, GAME + "_a123", GAME + "\n", "", None):
                 with self.assertRaises(ValueError):
                     request(key)
-            self.assertEqual(request(GAME)["state"], "missing")
+            with patch.object(
+                replay, "recover_game", wraps=replay.recover_game
+            ) as recover:
+                self.assertEqual(request(GAME)["state"], "missing")
+                self.assertEqual(request(GAME)["state"], "missing")
+                recover.assert_called_once()
             (Path(tmp) / (GAME + ".json")).touch()
             with patch.object(replay, "load_games", return_value=[]) as load:
                 self.assertEqual(request(GAME)["state"], "unsupported")
@@ -82,14 +95,20 @@ class ImportTest(unittest.TestCase):
         page = b'<script id="records" type="application/json">[{}]</script>'
         with (
             patch.object(service, "PAGE", page, create=True),
-            patch.object(service, "GAMES", [{}], create=True),
+            patch.object(service, "GAMES", [{"key": "old"}], create=True),
             patch.object(service, "save_page") as save,
         ):
-            game = {"date": "</script>"}
+            game = {
+                "date": "</script>",
+                "key": "new",
+                "revision": "v1",
+                "evaluated": False,
+            }
             result = service.register_game(game, 1)
             self.assertEqual(result, {"index": 1, "state": "ready", "games": [game]})
             self.assertEqual(
-                json.loads(service.RECORDS.search(service.PAGE)[2]), [{}, game]
+                json.loads(service.RECORDS.search(service.PAGE)[2]),
+                [{"key": "old"}, game],
             )
             self.assertEqual(service.register_game(game, 2)["games"], [])
             save.assert_called_once()
@@ -163,3 +182,100 @@ class ImportTest(unittest.TestCase):
                     )
                 run.assert_called_once()
             start.assert_not_called()
+
+    def test_only_upgrade_an_identical_board_and_keep_seat(self):
+        turn = {
+            "seat": 0,
+            "action_index": 3,
+            "discard": "5s",
+            "board_before": {"scores": [25000] * 4},
+        }
+        stored = {
+            "schema_version": 1,
+            "game": {
+                "game_uuid": GAME,
+                "record_version": 1,
+                "seats": 4,
+                "self_seat": 2,
+                "rounds": [{"hand_index": 1, "decisions": [turn]}],
+            },
+        }
+        candidate = json.loads(json.dumps(stored))
+        game = candidate["game"]
+        game["self_seat"] = 0
+        game["maka_uuid"] = GAME
+        new_turn = game["rounds"][0]["decisions"][0]
+        new_turn["maka"] = {"best_score": 45}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / (GAME + ".json")
+            path.write_text(json.dumps(stored))
+            new_turn["action_index"] = 4
+            self.assertFalse(replay.add_evaluation(path, candidate))
+            self.assertEqual(json.loads(path.read_bytes()), stored)
+            new_turn["action_index"] = 3
+            self.assertTrue(replay.add_evaluation(path, candidate))
+            updated = json.loads(path.read_bytes())["game"]
+            self.assertEqual(updated["self_seat"], 2)
+            self.assertEqual(
+                updated["rounds"][0]["decisions"][0]["maka"]["best_score"], 45
+            )
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertFalse(replay.add_evaluation(path, candidate))
+
+    def test_cached_scan_retries_only_after_journal_changes(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(replay, "ROOT", Path(tmp)),
+            patch.object(replay, "GAMES_DIR", Path(tmp)),
+            patch.object(replay, "recover_game", return_value="missing") as recover,
+        ):
+            (Path(tmp) / (GAME + ".json")).write_text(
+                json.dumps({"game": {"game_uuid": GAME}})
+            )
+            req = {"key": replay.game_key(GAME), "action": "refresh", "revision": "v1"}
+            for _ in range(2):
+                self.assertEqual(
+                    replay.replay_request(req, None), {"state": "unchanged"}
+                )
+            self.assertEqual(recover.call_count, 1)
+            journal = Path(tmp) / "data/captures/new.jsonl"
+            journal.parent.mkdir(parents=True)
+            journal.touch()
+            replay.replay_request(req, None)
+            self.assertEqual(recover.call_count, 2)
+
+    def test_new_edition_keeps_index_and_question_snapshot(self):
+        game = {
+            "key": "one",
+            "evaluated": False,
+            "revision": "v1",
+            "rounds": [{"hand_index": 3, "decisions": [{"action_index": 9}]}],
+        }
+        update = json.loads(json.dumps(game))
+        update.update(evaluated=True, revision="v2")
+        update["rounds"][0]["decisions"][0]["maka"] = {"best_score": 56}
+        ref = {"key": "one", "hand": 3, "action": 9, "revision": "v1"}
+        with (
+            patch.object(
+                service,
+                "PAGE",
+                b'<script id="records" type="application/json">[]</script>',
+                create=True,
+            ),
+            patch.object(service, "GAMES", [game], create=True),
+            patch.object(service, "PREVIOUS", {}),
+            patch.object(service, "save_page") as save,
+        ):
+            result = service.register_game(update, 1)
+            self.assertEqual(result["updated"], update)
+            self.assertEqual(result["index"], 0)
+            self.assertEqual(len(service.GAMES), 1)
+            self.assertNotIn("maka", service.question_position([0, 0, 0], ref)[2])
+            ref["revision"] = "v2"
+            self.assertIn("maka", service.question_position([0, 0, 0], ref)[2])
+            ref["hand"] = 4
+            with self.assertRaises(ValueError):
+                service.question_position([0, 0, 0], ref)
+            service.register_game(game, 1)
+            self.assertEqual(service.GAMES[0]["revision"], "v2")
+            save.assert_called_once()
