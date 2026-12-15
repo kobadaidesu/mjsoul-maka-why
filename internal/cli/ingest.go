@@ -29,6 +29,7 @@ func runIngestWith(ctx context.Context, args []string, stderr io.Writer, runner 
 	fs := flag.NewFlagSet("ingest", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	endpoint := fs.String("endpoint", "http://127.0.0.1:9222", "existing Chrome debug endpoint")
+	replayID := fs.String("replay-id", "", "wait for the matching existing Mahjong Soul share tab")
 	meta := fs.String("liqi-meta", "", "exact liqi binding metadata (default: the single file under .cache/mjcap/liqi/)")
 	profile := fs.String("protocol", "", "CONFIRMED envelope profile (default: the single file under .cache/mjcap/protocol/)")
 	gamesDir := fs.String("games-dir", filepath.Join("data", "games"), "private directory that stores decoded games")
@@ -71,6 +72,9 @@ func runIngestWith(ctx context.Context, args []string, stderr io.Writer, runner 
 		inner = logger
 	}
 	captureArgs := ingestCaptureArgs(*endpoint, capturePath, metaPath, profilePath, *duration, ui != nil, *httpBodies)
+	if *replayID != "" {
+		captureArgs = append(captureArgs, "--replay-id", *replayID)
+	}
 	if code := runner(ctx, captureArgs, stderr, inner); code != 0 {
 		return code
 	}

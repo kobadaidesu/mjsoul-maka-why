@@ -46,3 +46,28 @@ func TestCaptureBindingMismatch(t *testing.T) {
 		t.Fatal("different capture version accepted")
 	}
 }
+
+func TestReplayTabSelection(t *testing.T) {
+	const id = "260101-01234567-0000-1111-2222-333333333333"
+	const origin = "https://game.mahjongsoul.com"
+	const link = origin + "/?paipu=" + id + "_a123"
+	tabs := []capture.Target{
+		{ID: "other", Type: "page", URL: origin + "/?paipu=other"},
+		{ID: "worker", Type: "worker", URL: link},
+		{ID: "wrong", Type: "page", URL: strings.Replace(link, ".com", ".com.invalid", 1)},
+		{ID: "ambiguous", Type: "page", URL: link + "&paipu=other"},
+		{ID: "match", Type: "page", URL: link, WebSocketDebuggerURL: "ws://127.0.0.1:9222/devtools/page/match"},
+	}
+	matches := matchingReplayTabs(tabs, id)
+	selected, err := capture.SelectTarget(matches, "", "game.mahjongsoul.com", "http://127.0.0.1:9222", false)
+	if err != nil || selected.ID != "match" || selected.URL != origin+"/" {
+		t.Fatalf("matching tab was not selected and sanitized: %v", err)
+	}
+	matches = matchingReplayTabs(append(tabs, tabs[4]), id)
+	if _, err := capture.SelectTarget(matches, "", "game.mahjongsoul.com", "http://127.0.0.1:9222", false); err == nil {
+		t.Fatal("multiple matching tabs were accepted")
+	}
+	if _, code := parseCaptureFlags([]string{"--replay-id", id + "_a123"}, &bytes.Buffer{}); code != 2 {
+		t.Fatal("account suffix allowed in CLI flags")
+	}
+}

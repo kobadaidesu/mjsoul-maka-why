@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"mjcap/internal/capture"
@@ -98,13 +100,13 @@ func runCapture(ctx context.Context, args []string, stderr io.Writer) (code int)
 // produced only by parseCaptureFlags so tests exercise the real flag parsing
 // (defaults included) rather than a parallel construction path.
 type captureOptions struct {
-	endpoint, targetID, host, out string
-	remote, debug, httpBodies     bool
-	duration                      time.Duration
-	maxBody, maxTotal             int64
-	pattern                       string
-	policy                        capture.BodyPolicy
-	names                         nameOptions
+	endpoint, targetID, host, out, replayID string
+	remote, debug, httpBodies               bool
+	duration                                time.Duration
+	maxBody, maxTotal                       int64
+	pattern                                 string
+	policy                                  capture.BodyPolicy
+	names                                   nameOptions
 }
 
 // parseCaptureFlags returns nil with the exit code when parsing stops
@@ -116,6 +118,7 @@ func parseCaptureFlags(args []string, stderr io.Writer) (*captureOptions, int) {
 	fs.StringVar(&o.endpoint, "endpoint", "http://127.0.0.1:9222", "existing Chrome debug endpoint")
 	fs.BoolVar(&o.remote, "allow-remote-cdp", false, "explicitly permit a non-loopback debug endpoint")
 	fs.StringVar(&o.targetID, "target-id", "", "existing page target ID")
+	fs.StringVar(&o.replayID, "replay-id", "", "wait for a single matching Mahjong Soul share tab")
 	fs.StringVar(&o.host, "target-host", "game.mahjongsoul.com", "select the only existing page on this host")
 	fs.StringVar(&o.out, "out", "", "new private JSONL path (default: data/captures/capture-<UTC>.jsonl)")
 	fs.DurationVar(&o.duration, "duration", 0, "stop after this duration; 0 waits for Ctrl-C")
@@ -131,6 +134,10 @@ func parseCaptureFlags(args []string, stderr io.Writer) (*captureOptions, int) {
 		}
 		return nil, 2
 	}
+	if o.replayID != "" && (o.targetID != "" || o.host != "game.mahjongsoul.com" || !replayIDPattern.MatchString(o.replayID)) {
+		fmt.Fprintln(stderr, "invalid replay id or conflicting target")
+		return nil, 2
+	}
 	if fs.NArg() != 0 || o.duration < 0 || (o.host == "" && o.targetID == "") {
 		fmt.Fprintln(stderr, "invalid capture arguments or body budgets")
 		return nil, 2
@@ -142,6 +149,55 @@ func parseCaptureFlags(args []string, stderr io.Writer) (*captureOptions, int) {
 	}
 	o.policy = policy
 	return o, 0
+}
+
+var replayIDPattern = regexp.MustCompile(`^[0-9]{6}-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// Match the share URL only in memory, before the usual socket validation.
+func matchingReplayTabs(tabs []capture.Target, id string) []capture.Target {
+	var matches []capture.Target
+	for _, tab := range tabs {
+		u, err := url.Parse(tab.URL)
+		if err != nil || tab.Type != "page" || u.Scheme != "https" || u.Host != "game.mahjongsoul.com" || u.User != nil || (u.Path != "/" && u.Path != "/index.html") {
+			continue
+		}
+		values := u.Query()["paipu"]
+		if len(values) != 1 {
+			continue
+		}
+		key, _, _ := strings.Cut(values[0], "_")
+		if !strings.EqualFold(key, id) {
+			continue
+		}
+		// Never write the shared link's account suffix into the capture context.
+		tab.URL = "https://game.mahjongsoul.com" + u.Path
+		matches = append(matches, tab)
+	}
+	return matches
+}
+
+func discoverTabs(ctx context.Context, opts *captureOptions) ([]capture.Target, error) {
+	if opts.replayID == "" {
+		return capture.Discover(ctx, opts.endpoint, opts.remote)
+	}
+	// Chrome can start after the scan. Only read the target list while waiting.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		tabs, err := capture.Discover(ctx, opts.endpoint, opts.remote)
+		if err == nil {
+			if matched := matchingReplayTabs(tabs, opts.replayID); len(matched) > 0 {
+				return matched, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // runCaptureWith lets ingest inject its own logger (the friendly progress
@@ -168,7 +224,7 @@ func runCaptureWith(ctx context.Context, args []string, stderr io.Writer, logger
 		ctx, cancel = context.WithTimeout(ctx, opts.duration)
 		defer cancel()
 	}
-	targets, err := capture.Discover(ctx, opts.endpoint, opts.remote)
+	targets, err := discoverTabs(ctx, opts)
 	if err != nil {
 		logger.Error("discover Chrome", cliEventKey, cliEventChromeDiscover, "error", err)
 		return 1
