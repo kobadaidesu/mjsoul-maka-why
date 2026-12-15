@@ -61,9 +61,9 @@
     <aside class="trip-list" aria-label="局の検討">
       <div class="game-line">
         <label class="game-choice">
-          <svg viewBox="0 0 24 24"><path d="M3 7h7l2-3h8a1 1 0 0 1 1 1v14H3zM3 10h18" /></svg>
           <select id="games" aria-label="牌譜を選択"></select>
         </label>
+        <button id="openReplay" aria-haspopup="dialog" title="雀魂の牌譜URLを貼り付ける">＋ 牌譜URL</button>
         <button id="reveal" aria-pressed="true" aria-label="実戦の打牌を表示">
           <svg viewBox="0 0 24 24">
             <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
@@ -177,6 +177,23 @@
       </dialog>
     </section>
   </div>
+  <dialog id="replayDialog" aria-labelledby="replayTitle">
+    <form id="replayForm">
+      <header><h2 id="replayTitle">牌譜を開く</h2>
+        <button type="button" id="closeReplay" aria-label="閉じる">閉じる <kbd>Esc</kbd></button>
+      </header>
+      <label for="replayInput">雀魂の牌譜URL</label>
+      <input id="replayInput" type="text" maxlength="300" spellcheck="false" autocomplete="off"
+        placeholder="雀魂牌譜:https://game.mahjongsoul.com/?paipu=…" autofocus />
+      <p id="replayStatus" role="status"></p>
+      <footer>
+        <button type="button" id="copyReplay" hidden>URLをコピー</button>
+        <button type="button" id="scanReplay" hidden>URLをコピーして専用Chromeを起動</button>
+        <button type="button" id="finishReplay" hidden>取り込みを終了</button>
+        <button type="submit" id="findReplay">開く</button>
+      </footer>
+    </form>
+  </dialog>
   <script type="application/json" id="cliOptions">CLI_OPTIONS</script>
   <script type="application/octet-stream" id="tile-models">TILE_LIBRARY</script><script id="records" type="application/json">RECORD_DATA</script><script>BUNDLED_CODE</script>
 </html>

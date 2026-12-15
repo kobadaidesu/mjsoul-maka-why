@@ -449,7 +449,8 @@ main {
   border-bottom: 1px solid var(--line);
 }
 .game-choice {
-  gap: 8px;
+  min-width: 0;
+  gap: 6px;
   font-size: 12px;
 }
 select {
@@ -460,10 +461,28 @@ select option {
   background: #132329;
   color: white;
 }
+#games {
+  font-size: 11.5px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+#openReplay {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 6px 2px;
+  color: var(--gold);
+  font-size: 12px;
+}
+.empty .trip-list > :not(.game-line),
+.empty .game-line > :not(#openReplay),
+.empty .nav,
+.empty .dora-box {
+  display: none;
+}
 #reveal {
   display: grid;
   place-items: center;
-  padding: 6px;
+  padding: 6px 0 6px 5px;
   color: #b5c8ca;
 }
 #reveal[aria-pressed="true"] .slash {
@@ -969,6 +988,7 @@ kbd {
   font-size: 12px;
   color: #afc2c4;
 }
+#replayDialog,
 #styleDialog {
   color: inherit;
   background: var(--panel);
@@ -980,9 +1000,47 @@ kbd {
   box-shadow: 0 15px 60px #0008;
   font-size: 13px;
 }
+#replayDialog::backdrop,
 #styleDialog::backdrop {
   background: #040c10a6;
 }
+#replayForm header,
+#replayForm footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#replayForm header {
+  margin-bottom: 16px;
+}
+#replayForm header button,
+#replayForm label {
+  color: #b5c4c5;
+  font-size: 12px;
+}
+#replayInput {
+  background: #0f181a;
+  border: 1px solid #495b5d;
+  padding: 10px;
+  border-radius: 3px;
+  margin: 6px 0 12px;
+  width: 100%;
+  font-size: 14px;
+}
+#replayStatus {
+  color: var(--paper);
+  line-height: 1.75;
+  margin-bottom: 20px;
+}
+#replayForm footer button {
+  min-height: 36px;
+}
+#replayForm footer button:not(#copyReplay) {
+  margin-left: auto;
+}
+#replayForm header,
 #styleForm header {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
@@ -1032,6 +1090,8 @@ textarea {
 textarea::placeholder {
   color: #96a6a9;
 }
+#scanReplay,
+#findReplay,
 #questionSubmit,
 #saveStyle {
   background: var(--gold);
@@ -1046,6 +1106,8 @@ textarea::placeholder {
   color: #aebbbc;
 }
 #questionSubmit:hover:not(:disabled),
+#scanReplay:hover,
+#findReplay:hover,
 #saveStyle:hover {
   background: #ffe2a8;
   color: black;

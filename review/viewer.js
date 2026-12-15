@@ -1,3 +1,4 @@
+import { setupReplay } from "./replay-link.js";
 import { choices, defaults, normalizeStyle, stylePrompt } from "./answer-style.js";
 import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
 import { weave, tableEdge, consoleBase } from "./furniture.js";
@@ -628,7 +629,7 @@ function selectGame() {
   updateRoundOptions(games[state.game]);
   pickRound(0);
 }
-games.forEach((g, i) => option(el("games"), g.date + "　" + g.rounds.length + "局", i));
+
 let timer = null;
 function stopPlay() {
   clearInterval(timer);
@@ -680,15 +681,33 @@ el("manualSeat").onchange = (e) => {
   updateRoundOptions(game);
   pickRound(state.round);
 };
-for (const game of games) {
+function addGame(game, index) {
+  option(el("games"), game.date + " " + game.rounds.length + "局", index);
   try {
     const value = localStorage.getItem(seatKey(game));
     if (value !== null && /^[0-3]$/.test(value) && Number(value) < game.seats)
       manualSeats.set(game, Number(value));
   } catch {}
 }
+games.forEach(addGame);
+setupReplay(
+  el,
+  games,
+  (extra, index) => {
+    for (const game of extra) {
+      addGame(game, games.length);
+      games.push(game);
+    }
+    document.querySelector(".review-layout").classList.remove("empty");
+    el("games").value = String(index);
+    selectGame();
+  },
+  stopPlay,
+);
 document.addEventListener("keydown", (event) => {
   if (
+    !games.length ||
+    el("replayDialog").open ||
     el("styleDialog").open ||
     !["ArrowLeft", "ArrowRight", "Enter"].includes(event.key) ||
     el("loading")
@@ -1083,7 +1102,7 @@ function closeQuestion() {
 }
 el("closeQuestion").onclick = closeQuestion;
 document.addEventListener("keydown", (event) => {
-  if (styleDialog.open) return;
+  if (styleDialog.open || el("replayDialog").open) return;
   const popup = document.querySelector(".candidates[open]");
   if (event.key === "Escape" && popup) {
     popup.open = false;
@@ -1129,10 +1148,12 @@ async function start() {
       const row = el("trips").querySelector("[aria-current]");
       if (row) revealTrip(row);
     }).observe(el("trips"));
-    selectGame();
+    if (games.length) selectGame();
+    else document.querySelector(".review-layout").classList.add("empty");
     document.querySelector(".review-layout").inert = false;
     if (location.protocol !== "file:") restoreQuestion();
     el("loading").remove();
+    if (!games.length && location.protocol !== "file:") el("openReplay").click();
   } catch (error) {
     console.error(error);
     el("loading").textContent = "牌を読み込めませんでした。ページを再読み込みしてください。";
