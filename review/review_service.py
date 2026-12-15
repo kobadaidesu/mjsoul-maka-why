@@ -6,6 +6,8 @@ import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from build import records_json, save_page
+from replay_import import replay_request
 from providers import CLI_NAMES, InvalidSelection, cli_answer, token_usage
 from records import CACHE
 
@@ -352,6 +354,25 @@ def answer(g, r, d, q, history, provider="local", *, model="", effort="", style=
     )
 
 
+RECORDS = re.compile(
+    rb'(<script id="records" type="application/json">)(.*?)(</script>)', re.S
+)
+
+
+def register_game(game, known):
+    # Keep indices stable for open tabs, including in-flight questions.
+    global PAGE
+    if type(known) is not int or not 0 <= known <= len(GAMES):
+        raise ValueError
+    if game not in GAMES:
+        updated = records_json([*GAMES, game]).encode()
+        page = RECORDS.sub(lambda m: m[1] + updated + m[3], PAGE, count=1)
+        save_page(page)
+        GAMES.append(game)
+        PAGE = page
+    return {"state": "ready", "index": GAMES.index(game), "games": GAMES[known:]}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -379,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (
-            self.path != "/ask"
+            self.path not in ("/ask", "/replay")
             or self.headers.get("Host") != HOST
             or self.headers.get("Origin") != "http://" + HOST
         ):
@@ -392,7 +413,14 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 raise ValueError
             req = json.loads(self.rfile.read(size))
-            if not isinstance(req, dict) or not isinstance(req.get("question"), str):
+            if not isinstance(req, dict):
+                raise TypeError
+            if self.path == "/replay":
+                result = replay_request(
+                    req, lambda game: register_game(game, req.get("known"))
+                )
+                return self.reply(200, result)
+            if not isinstance(req.get("question"), str):
                 raise TypeError
             provider = req.get("provider", "local")
             if not isinstance(provider, str) or (
@@ -440,6 +468,10 @@ class Handler(BaseHTTPRequestHandler):
                 400, {"error": "モデルと Effort の組み合わせを確認してください。"}
             )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            if self.path == "/replay":
+                return self.reply(
+                    400, {"error": "牌譜URLを確認し、ページを再読み込みしてください。"}
+                )
             return self.reply(400, {"error": "質問または局面を読み取れませんでした。"})
         except subprocess.TimeoutExpired:
             return self.reply(
@@ -448,7 +480,11 @@ class Handler(BaseHTTPRequestHandler):
                     "error": "回答がタイムアウトしました。質問を短くして再試行してください。"
                 },
             )
-        except (RuntimeError, OSError) as e:
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            if self.path == "/replay":
+                return self.reply(
+                    503, {"error": "保存した牌譜を読み込めませんでした。"}
+                )
             return self.reply(
                 503,
                 {
@@ -464,11 +500,7 @@ if __name__ == "__main__":
     if not HTML.is_file():
         sys.exit("Run npm run build in review/ before starting the server")
     PAGE = HTML.read_bytes()
-    GAMES = json.loads(
-        re.search(
-            rb'<script id="records" type="application/json">(.*?)</script>', PAGE, re.S
-        )[1]
-    )
+    GAMES = json.loads(RECORDS.search(PAGE)[2])
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         print(f"牌譜検討卓 http://{HOST}/", flush=True)
         server.serve_forever()

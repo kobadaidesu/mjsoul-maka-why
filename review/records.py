@@ -9,9 +9,11 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache" / "review-qa"
 
 
-def collect_games(call):
+def collect_games(call, game_id=None):
     games = []
     for meta in call("list_games", {}).get("games") or []:
+        if game_id is not None and meta["game_uuid"] != game_id:
+            continue
         if meta["seats"] != 4:
             continue
         date = "日時不明"
@@ -46,7 +48,7 @@ def collect_games(call):
     return games
 
 
-def load_games():
+def load_games(game_id=None):
     command = [ROOT / "bin/mjcap", "mcp", "--games-dir", ROOT / "data/games"]
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8"
@@ -86,4 +88,4 @@ def load_games():
             },
         )
         request("notifications/initialized", {}, notify=True)
-        return collect_games(call)
+        return collect_games(call, game_id)

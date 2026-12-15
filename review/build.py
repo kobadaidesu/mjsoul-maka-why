@@ -13,20 +13,23 @@ HERE = Path(__file__).resolve().parent
 OUTPUT = CACHE.parent / "mjcap-review-table.html"
 
 
+def records_json(games):
+    return json.dumps(games, separators=(",", ":"), ensure_ascii=False).replace(
+        "<", "\\u003c"
+    )
+
+
 def render(games, models, script):
     page = (HERE / "index.tpl").read_text(encoding="utf-8")
     css = (HERE / "viewer.css").read_text(encoding="utf-8")
     license_text = (HERE / "node_modules/three/LICENSE").read_text(encoding="utf-8")
-    data = json.dumps(games, separators=(",", ":"), ensure_ascii=False).replace(
-        "<", "\\u003c"
-    )
     page = page.replace(
         "CLI_OPTIONS", json.dumps(model_options()).replace("<", "\\u003c")
     )
     page = page.replace("VIEWER_CSS", css)
     page = page.replace("TILE_LIBRARY", base64.b64encode(models).decode("ascii"))
     page = page.replace("BUNDLED_CODE", script.replace("</script", "<\\/script"))
-    page = page.replace("RECORD_DATA", data)
+    page = page.replace("RECORD_DATA", records_json(games))
     return page + "\n<!-- Three.js\n" + license_text + "\n-->\n"
 
 
@@ -38,17 +41,17 @@ def main():
             "Run python3 pack_tiles.py <mahjong_34_glb_v4 directory> first"
         )
     games = load_games()
-    if not games:
-        raise SystemExit("No four-player games with board snapshots in data/games")
     page = render(
         games, models.read_bytes(), (CACHE / "bundled.js").read_text(encoding="utf-8")
     )
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=OUTPUT.parent, delete=False
-    ) as f:
+    save_page(page.encode())
+    print("Built .cache/mjcap-review-table.html (private)")
+
+
+def save_page(page):
+    with tempfile.NamedTemporaryFile(mode="wb", dir=OUTPUT.parent, delete=False) as f:
         f.write(page)
     Path(f.name).replace(OUTPUT)
-    print("Built .cache/mjcap-review-table.html (private)")
 
 
 if __name__ == "__main__":
