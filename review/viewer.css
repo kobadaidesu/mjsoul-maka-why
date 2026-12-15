@@ -820,12 +820,14 @@ kbd {
   gap: 10px;
   margin-top: 9px;
 }
-#cliSettings label {
+#cliSettings label,
+#styleForm label {
   min-width: 0;
   color: #b5c4c5;
   font-size: 12px;
 }
-#cliSettings select {
+#cliSettings select,
+.style-grid select {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -939,8 +941,84 @@ kbd {
   gap: 6px;
   margin-top: auto;
 }
-#questionForm label {
+.question-tools,
+#editStyle,
+#styleForm header,
+#styleForm footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.question-tools {
   grid-column: 1/-1;
+}
+#editStyle {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--gold);
+  min-height: 26px;
+}
+#editStyle:hover {
+  color: #ffe2a8;
+}
+#styleSummary,
+#styleHint,
+#styleProvider {
+  font-size: 12px;
+  color: #afc2c4;
+}
+#styleDialog {
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid #546367;
+  width: min(416px, calc(100vw - 24px));
+  max-height: calc(100svh - 24px);
+  padding: clamp(14px, 2vw, 22px);
+  border-radius: 4px;
+  box-shadow: 0 15px 60px #0008;
+  font-size: 13px;
+}
+#styleDialog::backdrop {
+  background: #040c10a6;
+}
+#styleForm header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+#stylePreview {
+  border-left: 2px solid var(--gold);
+  line-height: 1.7;
+  padding-left: 12px;
+  margin-bottom: 16px;
+  color: var(--paper);
+}
+#styleCustom {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+  margin: 5px 0 8px;
+}
+#styleHint {
+  line-height: 1.6;
+}
+#styleForm footer {
+  margin-top: 20px;
+  gap: 14px;
+}
+#resetStyle {
+  margin-right: auto;
+  color: #b5c4c5;
+}
+#styleForm button {
+  min-height: 34px;
 }
 textarea {
   border: 1px solid #495b5d;
@@ -954,7 +1032,8 @@ textarea {
 textarea::placeholder {
   color: #96a6a9;
 }
-#questionSubmit {
+#questionSubmit,
+#saveStyle {
   background: var(--gold);
   border-radius: 2px;
   color: #1d211e;
@@ -966,7 +1045,8 @@ textarea::placeholder {
   background: #2b383b;
   color: #aebbbc;
 }
-#questionSubmit:hover:not(:disabled) {
+#questionSubmit:hover:not(:disabled),
+#saveStyle:hover {
   background: #ffe2a8;
   color: black;
 }

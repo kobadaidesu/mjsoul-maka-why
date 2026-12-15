@@ -141,8 +141,13 @@
       <div id="chatStatus" role="status"></div>
       <div id="suggestions" aria-label="質問候補"></div>
       <form id="questionForm">
-        <label for="questionInput">質問</label
-        ><textarea
+        <div class="question-tools">
+          <label for="questionInput">質問</label>
+          <button type="button" id="editStyle" aria-haspopup="dialog">
+            <span id="styleSummary"></span>回答の設定
+          </button>
+        </div>
+        <textarea
           id="questionInput"
           maxlength="500"
           rows="2"
@@ -150,6 +155,26 @@
         ></textarea
         ><button id="questionSubmit" disabled>送信</button>
       </form>
+      <dialog id="styleDialog" aria-labelledby="styleTitle">
+        <form id="styleForm">
+          <header><h2 id="styleTitle">回答の設定</h2><span id="styleProvider"></span></header>
+          <div class="style-grid">
+            <label>回答の長さ<select name="length"></select></label>
+            <label>解説レベル<select name="level"></select></label>
+            <label>口調<select name="tone"></select></label>
+            <label>解説の重点<select name="focus"></select></label>
+          </div>
+          <p id="stylePreview"></p>
+          <label for="styleCustom">カスタム指示</label>
+          <textarea name="custom" id="styleCustom" maxlength="500" rows="4" placeholder="例　最初に推奨牌を示して、次に自分が切った牌のメリットも教えて。"></textarea>
+          <p id="styleHint"></p>
+          <footer>
+            <button type="button" id="resetStyle">初期設定に戻す</button>
+            <button type="button" id="cancelStyle">キャンセル</button>
+            <button type="submit" id="saveStyle">保存</button>
+          </footer>
+        </form>
+      </dialog>
     </section>
   </div>
   <script type="application/json" id="cliOptions">CLI_OPTIONS</script>

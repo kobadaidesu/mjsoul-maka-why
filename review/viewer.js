@@ -1,3 +1,4 @@
+import { choices, defaults, normalizeStyle, stylePrompt } from "./answer-style.js";
 import { assessment, discardKind, nextDiscard, seatTiles } from "./replay.js";
 import { weave, tableEdge, consoleBase } from "./furniture.js";
 import * as THREE from "three";
@@ -687,7 +688,12 @@ for (const game of games) {
   } catch {}
 }
 document.addEventListener("keydown", (event) => {
-  if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key) || el("loading")) return;
+  if (
+    el("styleDialog").open ||
+    !["ArrowLeft", "ArrowRight", "Enter"].includes(event.key) ||
+    el("loading")
+  )
+    return;
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
     return;
   if (
@@ -738,6 +744,69 @@ el("reveal").onclick = () => {
 };
 const reviewThreads = new Map();
 const providerNames = { local: "Mac内AI", codex: "Codex CLI", claude: "Claude Code" };
+const styles = {};
+const temporaryStyles = new Set();
+const styleDialog = el("styleDialog");
+const styleForm = el("styleForm");
+for (const provider of Object.keys(providerNames)) {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem("review.style." + provider));
+  } catch {}
+  styles[provider] = normalizeStyle(saved);
+}
+for (const [key, options] of Object.entries(choices)) {
+  for (const value of Object.keys(options)) option(styleForm.elements.namedItem(key), value, value);
+}
+function styleSummary() {
+  const style = styles[selectedProvider];
+  el("styleSummary").textContent = [
+    style.length,
+    style.level,
+    style.custom ? "指示あり" : "",
+    temporaryStyles.has(selectedProvider) ? "一時適用" : "",
+  ]
+    .filter(Boolean)
+    .join("・");
+}
+function formStyle() {
+  return normalizeStyle(Object.fromEntries(new FormData(styleForm)));
+}
+function previewStyle() {
+  el("stylePreview").textContent = stylePrompt({ ...formStyle(), custom: "" });
+}
+function showStyle(style) {
+  for (const [key, value] of Object.entries(style)) styleForm.elements.namedItem(key).value = value;
+  previewStyle();
+}
+styleForm.onchange = previewStyle;
+el("editStyle").onclick = () => {
+  el("styleProvider").textContent = providerNames[selectedProvider];
+  el("styleHint").textContent =
+    selectedProvider === "local"
+      ? "Mac内AIの自由回答に適用します。評価差や受け入れなどの計算結果は定型表示です。"
+      : "このブラウザに保存し、次の質問から" +
+        providerNames[selectedProvider] +
+        "に送ります。カスタム指示を優先します。";
+  showStyle(styles[selectedProvider]);
+  styleDialog.showModal();
+};
+el("cancelStyle").onclick = () => styleDialog.close();
+el("resetStyle").onclick = () => showStyle(defaults);
+styleForm.onsubmit = (event) => {
+  event.preventDefault();
+  const style = formStyle();
+  styles[selectedProvider] = style;
+  try {
+    localStorage.setItem("review.style." + selectedProvider, JSON.stringify(style));
+    temporaryStyles.delete(selectedProvider);
+  } catch {
+    temporaryStyles.add(selectedProvider);
+  }
+  styleSummary();
+  styleDialog.close();
+};
+
 const providers = document.querySelector(".provider-tabs");
 const cliOptions = JSON.parse(el("cliOptions").textContent);
 const selections = {};
@@ -802,6 +871,7 @@ function selectThread(ids) {
   }
   activeThread = reviewThreads.get(key);
   renderSettings(provider);
+  styleSummary();
   el("providerHint").textContent =
     provider === "local"
       ? "このMac内で処理します。外部の利用枠は消費しません。"
@@ -965,6 +1035,7 @@ async function askQuestion(text) {
         provider: thread.provider,
         question,
         history,
+        style: stylePrompt(styles[thread.provider]),
         ...settings,
       }),
       signal: AbortSignal.timeout(165000),
@@ -1012,6 +1083,7 @@ function closeQuestion() {
 }
 el("closeQuestion").onclick = closeQuestion;
 document.addEventListener("keydown", (event) => {
+  if (styleDialog.open) return;
   const popup = document.querySelector(".candidates[open]");
   if (event.key === "Escape" && popup) {
     popup.open = false;
