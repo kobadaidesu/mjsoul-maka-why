@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import replay_import as replay
@@ -16,6 +17,7 @@ class ImportTest(unittest.TestCase):
     def test_find_matching_game_only(self):
         def call(tool, args):
             if tool == "list_games":
+                self.assertGreater(args["limit"], 20)
                 return {
                     "games": [
                         {"game_uuid": key, "seats": 4, "rounds": 1}
@@ -42,6 +44,7 @@ class ImportTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.object(replay, "GAMES_DIR", Path(tmp)),
+            patch.object(replay, "ROOT", Path(tmp)),
         ):
             for key in ("../" + GAME, GAME + "_a123", GAME + "\n", "", None):
                 with self.assertRaises(ValueError):
@@ -91,3 +94,72 @@ class ImportTest(unittest.TestCase):
             self.assertEqual(service.register_game(game, 2)["games"], [])
             save.assert_called_once()
             self.assertEqual(service.register_game(game, 1)["games"], [game])
+
+    def test_explicit_open_uses_one_short_lived_local_link(self):
+        url = "https://game.mahjongsoul.com/?paipu=" + GAME + "_a123"
+        request = {"id": GAME, "action": "start", "link": url}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(replay, "GAMES_DIR", Path(tmp)),
+            patch.object(replay, "current", None),
+            patch.object(replay.threading.Thread, "start") as start,
+        ):
+            for invalid in [
+                url + "&other=1",
+                url + "\r\nX: bad",
+                url.replace(GAME, OTHER),
+                url.replace(".com/", ".com.invalid/"),
+                url.replace("https:", "http:"),
+                [],
+            ]:
+                with self.assertRaises(ValueError):
+                    replay.replay_request({**request, "link": invalid}, None)
+            start.assert_not_called()
+            self.assertEqual(replay.replay_request(request, None)["state"], "starting")
+            start.assert_called_once()
+            path = "/open/" + replay.current.ticket
+            self.assertNotIn(GAME, path)
+            self.assertIsNone(replay.take_link(path + "x"))
+            self.assertEqual(replay.take_link(path), url)
+            self.assertIsNone(replay.take_link(path))
+            self.assertIsNone(replay.current.link)
+            replay.replay_request(request, None)
+            replay.current.expires = 0
+            self.assertIsNone(replay.take_link("/open/" + replay.current.ticket))
+
+    def test_lookup_recovers_from_journals_without_opening_chrome(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(replay, "ROOT", Path(tmp)),
+            patch.object(replay, "GAMES_DIR", Path(tmp) / "games"),
+            patch.object(replay, "load_games", return_value=[{"seats": 4}]),
+            patch.object(replay.threading.Thread, "start") as start,
+        ):
+            root = Path(tmp)
+            for name in ["liqi/test.meta.json", "protocol/test.json"]:
+                path = root / ".cache/mjcap" / name
+                path.parent.mkdir(parents=True)
+                path.touch()
+            journal = root / "data/captures/one.jsonl"
+            journal.parent.mkdir(parents=True)
+            journal.write_text(json.dumps({"payload_hex": GAME.encode().hex()}))
+
+            def decode(command, **kwargs):
+                self.assertEqual(command[1:4], ["decode", "--game-uuid", GAME])
+                target = Path(command[command.index("--games-dir") + 1])
+                target.mkdir()
+                (target / (GAME + ".json")).write_text(
+                    json.dumps({"game": {"game_uuid": GAME, "maka_uuid": GAME}})
+                )
+                return SimpleNamespace(returncode=0)
+
+            with patch.object(replay.subprocess, "run", side_effect=decode) as run:
+                for key in (OTHER, GAME, GAME):
+                    result = replay.replay_request(
+                        {"action": "lookup", "id": key}, lambda game: game
+                    )
+                    self.assertEqual(
+                        result, {"state": "missing"} if key == OTHER else {"seats": 4}
+                    )
+                run.assert_called_once()
+            start.assert_not_called()

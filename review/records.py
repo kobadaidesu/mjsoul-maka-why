@@ -11,7 +11,9 @@ CACHE = ROOT / ".cache" / "review-qa"
 
 def collect_games(call, game_id=None):
     games = []
-    for meta in call("list_games", {}).get("games") or []:
+    # MCP defaults to the newest 20 games. A link may refer to any older replay.
+    params = {"limit": 2147483647} if game_id else {}
+    for meta in call("list_games", params).get("games") or []:
         if game_id is not None and meta["game_uuid"] != game_id:
             continue
         if meta["seats"] != 4:

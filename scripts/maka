@@ -18,16 +18,26 @@ if [ ! -x "$root/bin/mjcap" ]; then
     exit 1
 fi
 
-# 既にデバッグ用 Chrome で雀魂が開いていれば起動をスキップする。
-if ! curl -s --max-time 2 "http://127.0.0.1:$port/json/list" 2>/dev/null | grep -q mahjongsoul; then
+# 検討卓で押された共有リンクだけは専用 Chrome で開く。引数には一度限りのローカルパスだけを渡す。
+ticket="${MJCAP_REVIEW_TICKET:-}"
+unset MJCAP_REVIEW_TICKET
+case "$ticket" in
+    *[!0-9a-f]*) exit 2 ;;
+esac
+if [ -n "$ticket" ] || ! curl -s --max-time 2 "http://127.0.0.1:$port/json/list" 2>/dev/null | grep -q mahjongsoul; then
     if [ ! -x "$chrome" ]; then
         echo "[err] Chrome が見つかりません: $chrome" >&2
         echo "      対処: MJCAP_CHROME=/path/to/chrome で指定するか、README の手動起動コマンドを使ってください" >&2
         exit 1
     fi
+    link="https://game.mahjongsoul.com/"
+    if [ -n "$ticket" ]; then
+        [ "${#ticket}" -eq 32 ] || exit 2
+        link="http://127.0.0.1:18749/open/$ticket"
+    fi
     "$chrome" --remote-debugging-address=127.0.0.1 --remote-debugging-port="$port" \
-        --user-data-dir="$profile" "https://game.mahjongsoul.com/" >/dev/null 2>&1 &
-    sleep 2
+        --user-data-dir="$profile" "$link" >/dev/null 2>&1 &
+    if [ -z "$ticket" ]; then sleep 2; fi
 fi
 
 cd "$root"

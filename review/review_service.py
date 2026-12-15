@@ -7,9 +7,9 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from build import records_json, save_page
-from replay_import import replay_request
 from providers import CLI_NAMES, InvalidSelection, cli_answer, token_usage
 from records import CACHE
+from replay_import import replay_request, take_link
 
 HTML = CACHE.parent / "mjcap-review-table.html"
 PORT = 18749
@@ -355,7 +355,7 @@ def answer(g, r, d, q, history, provider="local", *, model="", effort="", style=
 
 
 RECORDS = re.compile(
-    rb'(<script id="records" type="application/json">)(.*?)(</script>)', re.S
+    rb'(<script id="records" type="application/json">)(.*?)(</script>)', re.DOTALL
 )
 
 
@@ -394,9 +394,19 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_GET(self):
-        if self.headers.get("Host") != HOST or self.path != "/":
+        if self.headers.get("Host") != HOST:
             return self.send_error(404)
-        self.send_payload(200, PAGE, "text/html; charset=utf-8")
+        if self.path == "/":
+            return self.send_payload(200, PAGE, "text/html; charset=utf-8")
+        link = take_link(self.path)
+        if not link:
+            return self.send_error(404)
+        self.send_response(302)
+        self.send_header("Location", link)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_POST(self):
         if (

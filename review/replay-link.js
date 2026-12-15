@@ -1,4 +1,4 @@
-// Keep the optional account suffix in the browser. Only the game ID goes to localhost.
+// Only the explicit open action needs the full link. Lookups use the game ID.
 export function replayLink(value) {
   const text = value.trim().replace(/^雀魂牌譜\s*[:：]\s*/, "");
   const match =
@@ -10,16 +10,16 @@ export function replayLink(value) {
 
 const messages = {
   missing:
-    "未保存の牌譜です。取り込みを始めたら、専用Chromeの雀魂タブで ⌘L → ⌘V → Enter を押し、MAKAを表示してください。受信すると自動で開きます。",
+    "このMacに対局の記録がありません。初回は専用Chromeで牌譜を開き、MAKAを表示してください。次回から貼り付けだけで開けます。",
+  evidence: "受信記録の復元に必要な設定を特定できません。検討卓の設定を確認してください。",
   unsupported: "この牌譜に表示できる四人麻雀の局面がありません。",
   starting: "専用Chromeを準備しています…",
-  listening:
-    "受信待ちです（最大5分）。専用Chromeの雀魂タブで ⌘L → ⌘V → Enter を押して、MAKAを表示してください。",
+  listening: "雀魂でMAKAを表示してください。牌譜の受信を最大5分待ちます。",
   decoding: "牌譜を復元しています…",
-  empty: "牌譜を受信できませんでした。受信待ちになってから、同じタブで開いてください。",
-  mismatch: "指定した対局を受信できませんでした。貼り付けた牌譜を開いてください。",
+  empty: "牌譜を受信できませんでした。専用Chromeで対象のタブを閉じ、もう一度開いてください。",
+  mismatch: "別の対局が表示されました。指定の牌譜をもう一度開いてください。",
   busy: "別の牌譜を取り込み中です。終了後にもう一度お試しください。",
-  failed: "取り込めませんでした。専用Chromeで雀魂のタブを1つだけ開き、もう一度お試しください。",
+  failed: "取り込めませんでした。同じ牌譜のタブが残っていたら閉じて、もう一度お試しください。",
 };
 
 export function setupReplay(el, games, openGame, stopPlay) {
@@ -33,10 +33,9 @@ export function setupReplay(el, games, openGame, stopPlay) {
   function reset() {
     version++;
     clearTimeout(timer);
-    el("scanReplay").hidden = el("finishReplay").hidden = el("copyReplay").hidden = true;
+    el("scanReplay").hidden = el("finishReplay").hidden = true;
     input.readOnly = scanning = false;
     el("findReplay").hidden = false;
-    el("copyReplay").textContent = "URLをコピー";
     status.textContent = "保存済みの対局は貼り付けるとすぐに開きます。";
   }
   function show() {
@@ -61,17 +60,23 @@ export function setupReplay(el, games, openGame, stopPlay) {
       input.value = link.url;
       input.setSelectionRange(0, 0);
       input.scrollLeft = 0;
-      status.textContent = "保存済みの牌譜を確認しています…";
+      status.textContent = "このMacの牌譜と受信記録を検索しています…";
     }
     if (action === "start") status.textContent = messages.starting;
     if (action === "finish") status.textContent = messages.decoding;
     input.readOnly = scanning = action !== "lookup";
-    el("scanReplay").hidden = el("finishReplay").hidden = el("findReplay").hidden = true;
+    if (action !== "status")
+      el("scanReplay").hidden = el("finishReplay").hidden = el("findReplay").hidden = true;
 
     fetch("/replay", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, id: link.id, known: games.length }),
+      body: JSON.stringify({
+        action,
+        id: link.id,
+        known: games.length,
+        link: action === "start" ? link.url : undefined,
+      }),
       signal: AbortSignal.timeout(30000),
     })
       .then(async (res) => {
@@ -92,7 +97,6 @@ export function setupReplay(el, games, openGame, stopPlay) {
             ? "牌譜を受信しました。雀魂でMAKAを表示すると、評価を取り込んで自動で開きます。"
             : messages[state] || "保存しています…";
         el("scanReplay").hidden = !["missing", "empty", "mismatch", "failed"].includes(state);
-        el("copyReplay").hidden = state !== "listening";
         el("finishReplay").hidden = state !== "listening";
         el("finishReplay").textContent = data.record ? "評価なしで開く" : "取り込みを終了";
         el("findReplay").hidden = waiting || !el("scanReplay").hidden;
@@ -121,7 +125,7 @@ export function setupReplay(el, games, openGame, stopPlay) {
   };
   el("replayForm").onsubmit = (event) => {
     event.preventDefault();
-    if (!scanning) lookup();
+    if (!scanning) lookup(el("scanReplay").hidden ? "lookup" : "start");
   };
   input.oninput = () => {
     reset();
@@ -144,20 +148,6 @@ export function setupReplay(el, games, openGame, stopPlay) {
     input.value = text.trim();
     lookup();
   });
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(replayLink(input.value).url);
-      el("copyReplay").textContent = "コピー済み";
-    } catch {
-      input.select();
-      status.textContent = "URLを選択しました。⌘Cでコピーしてから専用Chromeに貼り付けてください。";
-    }
-  }
-  el("scanReplay").onclick = async () => {
-    const ticket = version;
-    await copy();
-    if (ticket === version) lookup("start");
-  };
-  el("copyReplay").onclick = copy;
+  el("scanReplay").onclick = () => lookup("start");
   el("finishReplay").onclick = () => lookup("finish");
 }

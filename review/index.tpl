@@ -187,8 +187,7 @@
         placeholder="雀魂牌譜:https://game.mahjongsoul.com/?paipu=…" autofocus />
       <p id="replayStatus" role="status"></p>
       <footer>
-        <button type="button" id="copyReplay" hidden>URLをコピー</button>
-        <button type="button" id="scanReplay" hidden>URLをコピーして専用Chromeを起動</button>
+        <button type="button" id="scanReplay" hidden>雀魂で開く <kbd>Enter</kbd></button>
         <button type="button" id="finishReplay" hidden>取り込みを終了</button>
         <button type="submit" id="findReplay">開く</button>
       </footer>

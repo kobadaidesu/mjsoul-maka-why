@@ -1036,8 +1036,6 @@ kbd {
 }
 #replayForm footer button {
   min-height: 36px;
-}
-#replayForm footer button:not(#copyReplay) {
   margin-left: auto;
 }
 #replayForm header,
