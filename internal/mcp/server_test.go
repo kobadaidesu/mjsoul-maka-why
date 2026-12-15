@@ -219,3 +219,19 @@ func TestInstructionsForClients(t *testing.T) {
 		t.Fatalf("instructions missing: %+v", res)
 	}
 }
+
+func TestListByUUID(t *testing.T) {
+	dir := t.TempDir()
+	for _, id := range []string{"synthetic-first", "synthetic-second"} {
+		game := fixtureGame()
+		game.UUID = id
+		if _, err := store.Save(dir, store.File{CapturedAt: time.Now(), Game: game}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := session(t, dir)
+	var result ListGamesOutput
+	if msg := call(t, cs, "list_games", map[string]any{"game_uuid": "synthetic-first"}, &result); msg != "" || len(result.Games) != 1 || result.Games[0].GameUUID != "synthetic-first" {
+		t.Fatalf("filter: %s %+v", msg, result)
+	}
+}

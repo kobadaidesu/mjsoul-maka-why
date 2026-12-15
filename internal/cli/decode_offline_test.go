@@ -551,3 +551,37 @@ func TestOfflineDecodeOrderIndependence(t *testing.T) {
 		t.Fatalf("reversed order lost self seat or MAKA join: %v", swapped)
 	}
 }
+
+func TestDecodeSeparateReport(t *testing.T) {
+	meta, profile, r := offlineEvidence(t)
+	const id = "synthetic-uuid"
+	dir := t.TempDir()
+	base := filepath.Join(dir, "board.jsonl")
+	writeWSCapture(t, base, offlineCaptureFrames(t, r, id)[:4])
+	for _, tc := range []struct {
+		name, report string
+		want         int
+	}{
+		{"mismatch", "synthetic-other", 1},
+		{"match", id, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			extra := filepath.Join(t.TempDir(), "ratings.jsonl")
+			writeWSCapture(t, extra, offlineCaptureFrames(t, r, tc.report)[4:])
+			out := filepath.Join(dir, tc.name)
+			var log bytes.Buffer
+			args := []string{"--liqi-meta", meta, "--protocol", profile, "--game-uuid", id, "--games-dir", out, "--report-capture", extra, base}
+			if got := runDecodeWith(args, &log, nil); got != tc.want {
+				t.Fatalf("exit %d: %s", got, log.String())
+			}
+			b, err := os.ReadFile(filepath.Join(out, id+".json"))
+			if tc.want != 0 {
+				if !os.IsNotExist(err) {
+					t.Fatal("mismatched report wrote a game")
+				}
+			} else if err != nil || !bytes.Contains(b, []byte(`"maka_uuid": "synthetic-uuid"`)) || !bytes.Contains(b, []byte(`"maka":`)) {
+				t.Fatalf("missing MAKA decisions: %v", err)
+			}
+		})
+	}
+}

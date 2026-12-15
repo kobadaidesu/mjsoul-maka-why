@@ -59,7 +59,8 @@ func New(gamesDir, version string) *sdk.Server {
 type handlers struct{ dir string }
 
 type ListGamesInput struct {
-	Limit int `json:"limit,omitempty" jsonschema:"maximum number of games to return; default 20"`
+	GameUUID string `json:"game_uuid,omitempty" jsonschema:"read a single stored game by its exact ID"`
+	Limit    int    `json:"limit,omitempty" jsonschema:"maximum number of games to return; default 20"`
 }
 
 type GameSummary struct {
@@ -88,9 +89,19 @@ func (h handlers) listGames(_ context.Context, _ *sdk.CallToolRequest, in ListGa
 	if limit <= 0 {
 		limit = 20
 	}
-	files, err := store.List(h.dir)
-	if err != nil {
-		return nil, ListGamesOutput{}, err
+	var files []store.File
+	if in.GameUUID != "" {
+		file, err := store.LoadByUUID(h.dir, in.GameUUID)
+		if err != nil {
+			return nil, ListGamesOutput{}, err
+		}
+		files = []store.File{file}
+	} else {
+		var err error
+		files, err = store.List(h.dir)
+		if err != nil {
+			return nil, ListGamesOutput{}, err
+		}
 	}
 	// Order by when the game was played (record head start_time) when known;
 	// files without it fall back to capture time via the store ordering.

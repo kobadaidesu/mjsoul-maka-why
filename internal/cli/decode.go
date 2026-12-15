@@ -90,8 +90,8 @@ func runDecode(args []string, stderr io.Writer) int {
 
 // decodeOptions is the parsed CLI surface of the decode subcommand.
 type decodeOptions struct {
-	uuid, out, gamesDir, loginDir, capturePath string
-	names                                      nameOptions
+	uuid, out, gamesDir, loginDir, capturePath, reportPath string
+	names                                                  nameOptions
 }
 
 // parseDecodeFlags returns nil with the exit code when parsing stops
@@ -101,6 +101,7 @@ func parseDecodeFlags(args []string, stderr io.Writer) (*decodeOptions, int) {
 	fs.SetOutput(stderr)
 	o := &decodeOptions{}
 	fs.StringVar(&o.uuid, "game-uuid", "", "only decode the record with this game uuid")
+	fs.StringVar(&o.reportPath, "report-capture", "", "use a matching MAKA report from this additional private capture (requires --game-uuid)")
 	fs.StringVar(&o.out, "out", "", "write reconstruction JSON to this new file (default: stdout)")
 	fs.StringVar(&o.gamesDir, "games-dir", "", "also store each game as {uuid}.json (schema_version 1) in this private directory")
 	fs.StringVar(&o.loginDir, "login-from-captures", "", "when this capture has no login, resolve the self seat from the newest login response in this captures directory (ids stay in memory, never stored or logged)")
@@ -111,7 +112,7 @@ func parseDecodeFlags(args []string, stderr io.Writer) (*decodeOptions, int) {
 		}
 		return nil, 2
 	}
-	if fs.NArg() != 1 || o.names.meta == "" || o.names.profile == "" {
+	if fs.NArg() != 1 || (o.reportPath != "" && o.uuid == "") || o.names.meta == "" || o.names.profile == "" {
 		fmt.Fprintln(stderr, "Usage: mjcap decode --liqi-meta FILE --protocol FILE [--game-uuid UUID] [--out FILE] CAPTURE.jsonl")
 		return nil, 2
 	}
@@ -291,25 +292,35 @@ func runDecodeWith(args []string, stderr io.Writer, logger *slog.Logger) int {
 		logger.Error("load decode evidence", "error", err)
 		return 2
 	}
-	d, err := decode.NewDecoder(n.Evidence(), opts.names.resource)
-	if err != nil {
-		logger.Error("build decoder", "error", err)
-		return 2
+	// Correlation state and login IDs never cross capture boundaries.
+	read := func(path string) ([]pendingGame, map[string]protoreflect.Message, map[uint64]bool, error) {
+		d, err := decode.NewDecoder(n.Evidence(), opts.names.resource)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("open capture: %w", err)
+		}
+		pending, reports, loginIDs, err := collectCaptureGames(f, d, n, meta, opts.uuid)
+		return pending, reports, loginIDs, errors.Join(err, f.Close())
 	}
-	f, err := os.Open(opts.capturePath)
+	pending, reports, loginIDs, err := read(opts.capturePath)
 	if err != nil {
-		logger.Error("open capture", "error", err)
-		return 1
-	}
-	pending, reports, loginIDs, replayErr := collectCaptureGames(f, d, n, meta, opts.uuid)
-	closeErr := f.Close()
-	if replayErr != nil || closeErr != nil {
-		logger.Error("decode capture", "error", errors.Join(replayErr, closeErr))
+		logger.Error("decode capture", "error", err)
 		return 1
 	}
 	if len(pending) == 0 {
 		logger.Error("no matching game record response in capture", cliEventKey, cliEventNoGameRecord)
 		return 1
+	}
+	if opts.reportPath != "" && reports[opts.uuid] == nil {
+		_, extra, _, err := read(opts.reportPath)
+		if err != nil || extra[opts.uuid] == nil {
+			logger.Error("no verified matching MAKA report in additional capture", "error", err)
+			return 1
+		}
+		reports[opts.uuid] = extra[opts.uuid]
 	}
 	if len(loginIDs) == 0 && opts.loginDir != "" {
 		ids, source := reuseLoginIDs(opts.loginDir, opts.capturePath, func(path string) []uint64 {

@@ -113,7 +113,11 @@ func LoadByUUID(dir, uuid string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	return Load(path)
+	file, err := Load(path)
+	if err == nil && file.Game.UUID != uuid {
+		return File{}, fmt.Errorf("stored game does not match the requested uuid")
+	}
+	return file, err
 }
 
 // List loads every stored game, newest capture first. Unreadable files are

@@ -82,3 +82,17 @@ func TestSaveRejectsUnsafeUUIDs(t *testing.T) {
 		t.Fatal("path traversal accepted")
 	}
 }
+
+func TestLoadByUUIDRejectsWrongGame(t *testing.T) {
+	dir := t.TempDir()
+	name, err := Save(dir, sample("synthetic-uuid-a", time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(name, filepath.Join(dir, "synthetic-uuid-b.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadByUUID(dir, "synthetic-uuid-b"); err == nil {
+		t.Fatal("accepted file with a different game ID")
+	}
+}
