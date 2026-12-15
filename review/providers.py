@@ -168,7 +168,7 @@ def codex_usage(stdout):
     return None
 
 
-def cli_answer(provider, facts, question, history, *, model="", effort=""):
+def cli_answer(provider, facts, question, history, *, model="", effort="", style=""):
     options = model_args(provider, model, effort)
     name = CLI_NAMES[provider]
     # Finder launches with a minimal PATH. Never inherit API keys or provider overrides.
@@ -188,9 +188,10 @@ def cli_answer(provider, facts, question, history, *, model="", effort=""):
         raise RuntimeError(
             f"{name} が見つかりません。インストール先を確認してください。"
         )
-    payload = json.dumps(
-        {"局面": facts, "会話": history, "質問": question}, ensure_ascii=False
-    )
+    request = {"局面": facts, "会話": history, "質問": question}
+    if style:
+        request["希望する回答の書き方"] = style
+    payload = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
     with tempfile.TemporaryDirectory(prefix="mjcap-question-") as cwd:
         if not _logged_in(provider, binary, cwd, env):
             login = (

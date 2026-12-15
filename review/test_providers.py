@@ -123,7 +123,14 @@ class ProviderTest(unittest.TestCase):
                 [{"role": "質問", "text": "前の質問"}],
                 model=model,
                 effort=effort,
+                style="結論から、200字以内。\n押し引き重視",
             )
+            self.assertNotIn("押し引き重視", str(run.call_args.args[0]))
+            data = json.loads(run.call_args.args[3].splitlines()[-1])
+            self.assertEqual(
+                data["希望する回答の書き方"], "結論から、200字以内。\n押し引き重視"
+            )
+            self.assertEqual(data["質問"], "なぜ？")
             command = run.call_args.args[0]
             self.assertEqual(command[command.index("--model") + 1], model)
             if provider == "codex":

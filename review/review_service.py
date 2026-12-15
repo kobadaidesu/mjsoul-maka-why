@@ -143,7 +143,9 @@ def local_model(prompt, *, free=False):
     return payload["answer"].strip(), token_usage(payload.get("usage"), "local")
 
 
-def answer(g, r, d, q, history, provider="local", *, model="", effort=""):
+def answer(g, r, d, q, history, provider="local", *, model="", effort="", style=""):
+    if not isinstance(style, str) or len(style) > 800:
+        raise ValueError("invalid answer style")
     if provider == "local" and (model != "" or effort != ""):
         raise InvalidSelection
     board = d["board_before"]
@@ -194,7 +196,9 @@ def answer(g, r, d, q, history, provider="local", *, model="", effort=""):
         if not MODEL.acquire(blocking=False):
             raise RuntimeError("回答中です。少し待ってからもう一度お試しください。")
         try:
-            return cli_answer(provider, facts, q, history, model=model, effort=effort)
+            return cli_answer(
+                provider, facts, q, history, model=model, effort=effort, style=style
+            )
         finally:
             MODEL.release()
     delta = m.get("score_delta_vs_best")
@@ -255,6 +259,8 @@ def answer(g, r, d, q, history, provider="local", *, model="", effort=""):
                 + "\n質問："
                 + q
             )
+            if style:
+                material += "\n希望する回答の書き方：" + style
             text, generation = local_model(material, free=True)
             if usage is None or generation is None:
                 return text, None
@@ -381,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if (
-                not 0 < size <= 16000
+                not 0 < size <= 20000
                 or self.headers.get_content_type() != "application/json"
             ):
                 raise ValueError
@@ -427,6 +433,7 @@ class Handler(BaseHTTPRequestHandler):
                 provider,
                 model=req.get("model", ""),
                 effort=req.get("effort", ""),
+                style=req.get("style", ""),
             )
         except InvalidSelection:
             return self.reply(

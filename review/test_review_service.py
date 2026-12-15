@@ -75,7 +75,9 @@ class ReviewTest(unittest.TestCase):
                 SimpleNamespace(returncode=0, stdout="score"),
             ]
             args = ({}, {"label": "東1局", "dealer_seat": 0}, turn, "どう考える？", [])
-            text, usage = answer(*args)
+            text, usage = answer(*args, style="200字以内")
+            self.assertNotIn("200字以内", run.call_args_list[0].kwargs["input"])
+            self.assertIn("200字以内", run.call_args_list[1].kwargs["input"])
             self.assertEqual(text, "回答")
             self.assertEqual(
                 usage,
@@ -102,11 +104,13 @@ class ReviewTest(unittest.TestCase):
                     [],
                     provider,
                     model="chosen",
+                    style="牌効率を中心に",
                     effort="low",
                 )
                 self.assertEqual(result, ("CLI回答", None))
                 self.assertEqual(
-                    reply.call_args.kwargs, {"model": "chosen", "effort": "low"}
+                    reply.call_args.kwargs,
+                    {"model": "chosen", "effort": "low", "style": "牌効率を中心に"},
                 )
                 name, facts, _, _ = reply.call_args.args
                 self.assertEqual(name, provider)
@@ -122,4 +126,7 @@ class ReviewTest(unittest.TestCase):
                     [],
                     "invalid",
                 )
+            for style in ([], "長" * 801):
+                with self.assertRaises(ValueError):
+                    answer(*args, "claude", style=style)
             self.assertEqual(reply.call_count, 2)
