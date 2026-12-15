@@ -76,12 +76,13 @@ npm start
 検討卓で ⌘V、または「＋ 牌譜URL」から日本版の共有リンクを貼り付けます。「雀魂牌譜:」も含めてコピーできます。貼り付けた時点では対局 ID だけをローカルで照合します。
 
 1. 保存済みなら自分の最初の打牌に移動します。
-2. 保存されていなくても `data/captures/` に受信記録が残っていれば、同じ対局 ID の牌譜を復元して開きます。MAKA 付きの記録を優先します。ここまで Chrome の起動は不要です。
-3. Mac に記録がなければ「雀魂で開く」を押すか、案内が出てから Enter を押してください。専用 Chrome でその牌譜を開きます。必要ならログインして MAKA を表示してください。受信後に自動で検討卓に反映します。MAKA を利用できない場合は「評価なしで開く」を選べます。
+2. 保存前の牌譜は `data/captures/` の受信記録から復元します。まだ見つからない場合、貼り付け画面を開いている間は8秒ごとにMac内を再確認します。別の取り込みでその対局が追加されると自動で開きます。
+3. 盤面があれば先に表示します。評価がない場合は、開いている対局について受信記録の変更を確認します。元の打牌列を復元できれば、別の記録に残った同じ対局の MAKA 評価も追加できます。局・巡目・自席・質問の下書きを維持し、更新前の回答は「評価更新前」と表示します。設定と会話の紐付けには `data/privacy.key` から生成した端末固有の対局キーを使います。
+4. 未受信の牌譜を雀魂から直接ダウンロードする機能はありません。手動で取り込むには「雀魂で開く」を選択し、必要ならログインして MAKA を表示してください。盤面の表示後も評価を待つ間は「受信終了」で受信を止められます。
 
 「雀魂で開く」を選んだときだけ、ローカルサーバーが完全な共有リンクを一時的に受け取り、20秒間有効な使い切りのローカル URL から専用 Chrome に渡します。共有リンクは AI や CLI 引数には渡しません。専用 Chrome の閲覧履歴には残る場合があります。同じ対局を複数のタブで開いている場合は余分なタブを閉じてください。受信待ちは最大5分です。
 
-ツールはゲーム API に問い合わせません。取り込み中の通信記録は通常の `maka` と同様に非公開の `data/captures/` に残り、指定した対局と一致するデータだけが `data/games/` に追加されます。Esc で受信を終了します。次回からは再ビルド不要です。別途 CLI で追加した対局も URL から読み込めます。
+ツールはゲーム API に問い合わせません。取り込み中の通信記録は通常の `maka` と同様に非公開の `data/captures/` に残り、指定した対局と一致するデータだけが `data/games/` に追加されます。貼り付け画面を開いている間は Esc で終了します。次回からは再ビルド不要です。別途 CLI で追加した対局も URL から読み込めます。
 
 #### 回答の設定
 
@@ -163,14 +164,14 @@ ingest は既定で HTTP レスポンス body の追加取得をしません（`
 
 ```sh
 ./bin/mjcap decode --liqi-meta <binding>.meta.json --protocol <envelope>.json \
-  [--game-uuid UUID] [--games-dir data/games] [--out FILE] CAPTURE.jsonl
+  [--game-uuid UUID [--report-capture REPORT.jsonl]] [--games-dir data/games] [--out FILE] CAPTURE.jsonl
 ```
 
 出力（`--games-dir` 指定時は `data/games/{uuid}.json` に schema_version 付きで atomic 保存）:
 
 - 局ごとの `hand_index` / `kyoku_index` / 局ラベル・親・開始/終了点数・ドラ表示
 - 全打牌決断: 打牌前手牌、ツモ、ツモ切り、立直、**`board_before`**（点数〔リーチ供託控除込み〕・河・副露・各家リーチ状態・残り牌数・供託本数）
-- MAKA 結合（同 capture に `fetchSeerReport` 応答がある場合）: 候補（牌・`kind`・score）と `score_delta_vs_best`（0=最善、実選択が候補外なら省略）、局別 rating、鳴き機会・カン・和了判断の side evaluations
+- MAKA 結合（同じ受信記録または `--report-capture` に対象の評価がある場合）: 候補（牌・`kind`・score）と `score_delta_vs_best`（0=最善、実選択が候補外なら省略）、局別 rating、鳴き機会・カン・和了判断の side evaluations
 - capture にログイン通信があれば **`self_seat`**（ユーザーの席番号のみ）を自動判定して保存
 - 実測済みの inline `actions` layout のみ decode し、`data_url` 配送・`records` layout は未実測として明示的に失敗。説明できない状態は局の `issues` に記録
 - 検証実績: 2026-09-05 の実牌譜で 10 局・407 決断を issues 0 で再構築（全打牌の手牌整合・全和了手牌一致・点数連続性・供託照合・UI 目視一致）
@@ -184,7 +185,7 @@ ingest は既定で HTTP レスポンス body の追加取得をしません（`
 
 3 つの read-only tool を提供します。server はゲーム・Chrome・ネットワークへ一切接続しません。
 
-- `list_games` — 保存済みゲームの一覧（uuid、対局日時 start_time/end_time、captured_at、局数、raw mode、最終点数、self_seat、MAKA 結合有無）。並び順は対局日時の新しい順（取り込み順ではない）
+- `list_games` — `game_uuid` を指定するとその1件を読み込みます。省略時は保存済みゲームの一覧（uuid、対局日時 start_time/end_time、captured_at、局数、raw mode、最終点数、self_seat、MAKA 結合有無）。並び順は対局日時の新しい順（取り込み順ではない）
 - `get_round` — 1 局の全決断（盤面・MAKA 候補・rating 込み）
 - `find_mistakes` — `score_delta_vs_best >= threshold`（既定 10）の打牌を delta 降順で返す。`seat` は保存済み `self_seat` があれば省略可、無ければ明示エラー（seat 0 への fallback はしない）。実選択が候補外の決断は delta 不明として件数のみ報告
 
